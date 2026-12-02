@@ -1,5 +1,8 @@
 (function (root, factory) {
-  const api = factory(typeof module === 'object' && module.exports ? require('./lightless-data.js') : root.KeeperSample, typeof module === 'object' && module.exports ? require('./character-data.js') : root.KeeperCharacters);
+  const commonJS=typeof module==='object'&&module.exports;
+  const standalone=commonJS&&require('../package.json').keeperEdition==='standalone';
+  const sampleData=commonJS?(standalone?undefined:require('./lightless-data.js')):root.KeeperSample;
+  const api = factory(sampleData, commonJS ? require('./character-data.js') : root.KeeperCharacters);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.KeeperCore = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (sampleData,Characters) {
@@ -39,7 +42,11 @@
   function registerGroup(state,run){ensureGroups(state);state.aiGroups=extractionGroups(state).filter(g=>g.id!=='manual').map(({id,at,model,providerName})=>({id,at,model,providerName}));const meta={id:run.id,at:run.at||new Date().toISOString(),model:run.model||'',providerName:run.providerName||''},old=state.aiGroups.find(g=>g.id===run.id);if(old)Object.assign(old,meta);else state.aiGroups.push(meta);}
   function packSignature(state){return JSON.stringify([groupFacts(state).filter(f=>f.approved),state.blocks.filter(b=>b.sourceStale).map(b=>b.id)]);}
   function confirmGroup(state,{category,characterType}={}){let confirmed=0,blocked=0;for(const f of groupFacts(state)){if(category&&f.category!==category||characterType&&characterType!=='all'&&Characters.type(f)!==characterType||f.approved)continue;if(f.sources.some(id=>state.blocks.find(b=>b.id===id)?.sourceStale)){blocked++;continue;}f.approved=true;confirmed++;}if(confirmed)touch(state);return {confirmed,blocked};}
-  function sample() { return JSON.parse(JSON.stringify(sampleData)); }
+  function sample() {
+    if(sampleData)return JSON.parse(JSON.stringify(sampleData));
+    return {version:VERSION,title:'未命名模组',kind:'custom',sourceName:'',players:'未设置',duration:'未设置',
+      view:'overview',step:1,notes:'',blocks:[],facts:[],revision:0,pack:null,updatedAt:null};
+  }
   function classify(text) {
     if (/线索|笔记|日记|信件|记录|证据/.test(text)) return 'clue';
     if (/NPC|人物|角色|身份|动机/i.test(text)) return 'npc';
@@ -83,7 +90,8 @@
   }
   function createFact(state,patch){
     const title=String(patch.title||'').trim(),text=String(patch.text||'').trim();if(!title||title.length>120||!text||text.length>15000||!Object.hasOwn(categories,patch.category))throw new Error('请填写有效的标题、正文和分类。');const stats=patch.stats||[];if(!Characters.validStats(stats))throw new Error('数值格式无效。');
-    const group=activeGroup(state),id='custom-'+(globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),fact={id,title,text,category:patch.category,character_type:Object.hasOwn(Characters.types,patch.character_type)?patch.character_type:'unknown',stats:JSON.parse(JSON.stringify(stats)),sources:[],custom:true,nature:'edited',edited:true,approved:false,playerApproved:false,...(group==='manual'?{}:{aiRunId:group})};state.facts.push(fact);touch(state);return fact;
+    if(patch.layer!==undefined&&!Number.isSafeInteger(patch.layer))throw new Error('叠放高度请填写整数。');
+    const group=activeGroup(state),id='custom-'+(globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2)),fact={id,title,text,layer:patch.layer??0,category:patch.category,character_type:Object.hasOwn(Characters.types,patch.character_type)?patch.character_type:'unknown',stats:JSON.parse(JSON.stringify(stats)),sources:[],custom:true,nature:'edited',edited:true,approved:false,playerApproved:false,...(group==='manual'?{}:{aiRunId:group})};state.facts.push(fact);touch(state);return fact;
   }
   function generate(state) {
     ensureGroups(state);const facts=groupFacts(state).filter(f=>f.approved);
@@ -119,5 +127,5 @@
   function validateSaved(s) {
     return s&&s.version===VERSION&&typeof s.title==='string'&&Array.isArray(s.blocks)&&Array.isArray(s.facts)&&s.blocks.every(b=>typeof b.id==='string'&&typeof b.text==='string')&&s.facts.every(f=>typeof f.id==='string'&&typeof f.text==='string'&&Array.isArray(f.sources));
   }
-  return {VERSION,characters:Characters,factText:Characters.factText,createFact,deleteFact,categories,sample,fromText,approve,edit,generate,touch,stale,playerFacts,sourceLabel,markdown,natureLabel,validateSaved,factGroup,extractionGroups,activeGroup,groupFacts,orderedWallFacts,swapWallFacts,ensureGroups,selectGroup,registerGroup,confirmGroup};
+  return {VERSION,characters:Characters,factText:Characters.factText,createFact,deleteFact,categories,sample,hasSample:!!sampleData,fromText,approve,edit,generate,touch,stale,playerFacts,sourceLabel,markdown,natureLabel,validateSaved,factGroup,extractionGroups,activeGroup,groupFacts,orderedWallFacts,swapWallFacts,ensureGroups,selectGroup,registerGroup,confirmGroup};
 });

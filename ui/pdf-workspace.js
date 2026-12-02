@@ -30,7 +30,7 @@
     const mode=fileMode;fileMode='import';
     if(!/\.pdf$/i.test(file.name))throw new Error('请选择 PDF 文件。');if(file.size>50*1024*1024)throw new Error('当前支持 50 MB 以内的 PDF。');
     const token=++openingToken,job={token,cancelled:false,reader:null,task:null,draft:false};opening=job;
-    H.modal('导入 PDF',`<div id="pdf-opening" class="pdf-import-progress"><p class="pdf-import-name">${escape(file.name)}</p><div class="pdf-import-status"><strong id="pdf-opening-stage" role="status" aria-live="polite">1 / 4 · 读取文件</strong><span id="pdf-opening-detail">${(file.size/1048576).toFixed(1)} MB</span></div><progress id="pdf-opening-bar" max="1" value="0" aria-label="读取文件"></progress><p class="pdf-import-note">读取文件 → 解析 PDF → 保存本机 → 准备预览</p></div>`,H.btn('close','取消'));
+    H.modal('导入 PDF',`<div id="pdf-opening" class="pdf-import-progress"><p class="pdf-import-name">${escape(file.name)}</p><div class="pdf-import-status"><strong id="pdf-opening-stage" role="status" aria-live="polite">1 / 4 · 读取文件</strong><span id="pdf-opening-detail">${(file.size/1048576).toFixed(1)} MB</span></div><progress id="pdf-opening-bar" max="1" value="0" aria-label="读取文件"></progress><p class="pdf-import-note">读取文件 → 解析 PDF → ${root.keeperDesktop?.mode==='server'?'上传服务器':'保存本机'} → 准备预览</p></div>`,H.btn('close','取消'));
     let pdf,success=false;
     try{
       const bytes=await readFileBytes(file,job);checkOpening(job);const magic=new TextDecoder().decode(bytes.slice(0,1024));if(!magic.includes('%PDF-'))throw new Error('文件内容不是有效的 PDF。');
@@ -45,7 +45,7 @@
         if(state.kind==='sample'&&state.sampleId===root.KeeperSample?.sampleId&&root.KeeperSample.expectedPdfSha256&&id!==root.KeeperSample.expectedPdfSha256)throw new Error('此 PDF 与示例使用的原文件版本不同，请导入为新项目。');
       }
       const record={id,name:file.name,file: new Blob([file],{type:'application/pdf'}),pageCount:pdf.numPages,size:file.size,createdAt:new Date().toISOString()};
-      openingProgress(job,'3 / 4 · 保存本机',`${pdf.numPages} 页 · ${(file.size/1048576).toFixed(1)} MB`);
+      openingProgress(job,root.keeperDesktop?.mode==='server'?'3 / 4 · 上传服务器':'3 / 4 · 保存本机',`${pdf.numPages} 页 · ${(file.size/1048576).toFixed(1)} MB`);
       if(mode==='import'&&root.keeperDesktop){await root.keeperDesktop.beginPdfDraft();job.draft=true;checkOpening(job);}
       if(root.keeperDesktop){const {file:ignored,...meta}=record;await root.keeperDesktop.pdfPut('documents',{...meta,bytes:new Uint8Array(bytes)});}else await put('documents',record);
       checkOpening(job);openingProgress(job,'4 / 4 · 准备预览',mode==='import'?'建立页面列表':'读取已有校对');
@@ -88,7 +88,7 @@
   }
   function invalidate(number){const state=H.getState();if(state.pdf?.id===session.record.id&&P.invalidatePage(state,number))H.saveState();}
   async function cancel(){const s=session;if(!s?.job)return;s.job.cancelled=true;s.job.cancelResolve();progress('正在取消…');if(s.worker){const worker=s.worker;s.worker=null;s.workerLanguage=null;await worker.terminate().catch(()=>{});}}
-  async function saveText(){if(session.busy)return;const text=rootElement()?.querySelector('#pdf-text').value.trim();if(!text){notify('没有文字时，可使用“略过本页”。');return;}const old=activeRecord();await savePage(session,{...old,text,status:'corrected',method:old.method||'manual',error:null,revision:old.revision+1});invalidate(old.page);progress('校对已保存');draw();}
+  async function saveText(){if(session.busy)return;const text=rootElement()?.querySelector('#pdf-text').value.trim();if(!text){notify('没有文字时，可使用“略过本页”。');return;}const old=activeRecord();await savePage(session,{...old,text,status:'corrected',method:old.method||'manual',error:null,revision:old.revision+1});invalidate(old.page);progress(root.keeperDesktop?.mode==='server'&&!root.keeperDesktop.localFirst?'校对已暂存，点击页面「保存」提交':'校对已保存');draw();}
   async function ignorePage(){if(session.busy||hasDirtyText()){notify('请先保存或撤销当前编辑。');return;}const old=activeRecord();await savePage(session,{...old,status:old.status==='ignored'?(old.beforeIgnore||'pending'):'ignored',beforeIgnore:old.status,revision:old.revision+1});invalidate(old.page);draw();}
   function download(text,name,type){const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name.replace(/[<>:"/\\|?*]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function exportText(){if(hasDirtyText()){notify('请先保存校对。');return;}const text=pages().map(p=>'--- PDF 第 '+p.page+' 页 · '+labels[p.status]+' ---\n'+p.text).join('\n\n');download(text,session.record.name.replace(/\.pdf$/i,'')+'_提取文字.txt','text/plain;charset=utf-8');}
@@ -101,5 +101,5 @@
   document.addEventListener('change',event=>{if(!session)return;if(event.target.id==='pdf-page-number')gotoPage(Number(event.target.value));if(event.target.id==='pdf-language')session.language=event.target.value;if(event.target.id==='pdf-zoom'){session.zoom=Number(event.target.value);renderPage();}});
   document.addEventListener('keydown',event=>{if(event.target.id==='pdf-page-number'&&event.key==='Enter')gotoPage(Number(event.target.value));});
   async function extractionData(){if(session?.record.id===H.getState().pdf?.id&&hasDirtyText())throw new Error("请先保存当前页校对。");const id=H.getState().pdf?.id,doc=await get("documents",id);if(!doc)throw new Error("请先关联原 PDF。");const records=session?.record.id===id?pages():await Promise.all(Array.from({length:doc.pageCount},async(_,i)=>(await get("pages",id+":"+(i+1)))||P.initialPage(i+1)));return P.exportData(doc,records);}
-  root.KeeperPdfWorkspace={extractionData,configure:hooks=>H=hooks,actions,openFile,requestFile,mount,openSource,beforeClose,isBusy:()=>!!session?.busy,resetFileMode:()=>fileMode='import',hasProject:()=>!!H?.getState().pdf};
+  root.KeeperPdfWorkspace={acceptSavedPage:value=>{if(value?.documentId===session?.record.id){session.records.set(value.page,value);invalidate(value.page);if(rootElement())draw();}},extractionData,configure:hooks=>H=hooks,actions,openFile,requestFile,mount,openSource,beforeClose,isBusy:()=>!!session?.busy,resetFileMode:()=>fileMode='import',hasProject:()=>!!H?.getState().pdf};
 })(window);

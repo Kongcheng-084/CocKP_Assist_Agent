@@ -1,0 +1,41 @@
+name: keeper-prep
+services:
+  keeper:
+    build: .
+    restart: unless-stopped
+    init: true
+    environment:
+      KEEPER_ORIGIN: https://${KEEPER_DOMAIN:?Set KEEPER_DOMAIN in .env}
+      KEEPER_PASSWORD_HASH: ${KEEPER_PASSWORD_HASH:?Run server/setup.mjs first}
+      KEEPER_MASTER_KEY: ${KEEPER_MASTER_KEY:?Run server/setup.mjs first}
+    volumes:
+      - keeper_data:/app/data
+    expose:
+      - "4176"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 30s
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      KEEPER_DOMAIN: ${KEEPER_DOMAIN:?Set KEEPER_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      keeper:
+        condition: service_healthy
+volumes:
+  keeper_data:
+  caddy_data:
+  caddy_config:

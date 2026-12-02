@@ -54,11 +54,23 @@ test('布局校验拒绝远程底图、无效尺寸、重复节点、悬空连�
 test('底图存储、重启、历史和备份恢复保留图像，按组映射且无密钥',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'keeper-maps-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));const store=await new Store(dir).init(seed()),s=await store.load((await store.list())[0].id),group=crypto.randomUUID();C.registerGroup(s,{id:group});C.selectGroup(s,group);const f=C.createFact(s,{title:'二楼',text:'原文',category:'scene'}),m=M.createMap(s,group,'二楼');M.addNode(s,group,m,f.id);
   const image=await store.mapAssetPut(s._projectId,png);m.background={assetId:image.id,width:1,height:1,x:0,y:0,w:500,h:500,rotation:0,opacity:.8,locked:true,source:{kind:'image',name:'测试.png'}};await store.save(s._projectId,s);assert.deepEqual(Buffer.from(await store.mapAssetGet(s._projectId,image.id)),png);
+  const secondPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aSioAAAAASUVORK5CYII=','base64');
+  const second=await store.mapAssetPut(s._projectId,secondPng);
+  M.addMapBackground(m,{...m.background,assetId:second.id,x:650,locked:false,source:{kind:'image',name:'二楼.png'}});
+  assert.deepEqual(M.mapAssets(s),[image.id,second.id]);
+  assert.equal(M.bounds(m).w,1150);
+  const removed=M.clone(m);
+  M.removeMapBackground(removed,M.backgroundId(removed.background));
+  assert.equal(removed.background.assetId,second.id);
+  assert.ok(M.validMap(removed));
+  await store.save(s._projectId,s);
   const restart=await new Store(dir).load(s._projectId);assert.deepEqual(restart.maps,s.maps);
   m.nodes[0].x=200;await store.save(s._projectId,s);await store.restoreHistory(s._projectId,(await store.history(s._projectId))[0].name);assert.equal(M.currentMap(await store.load(s._projectId),group).nodes[0].x,0);
-  const backup=await store.backup(s._projectId),payload=JSON.parse(gunzipSync(backup));assert.equal(payload.mapImages.length,1);assert.ok(!JSON.stringify(payload).includes('API_KEY'));
+  const backup=await store.backup(s._projectId),payload=JSON.parse(gunzipSync(backup));assert.equal(payload.mapImages.length,2);assert.ok(!JSON.stringify(payload).includes('API_KEY'));
   const restored=await store.importBackup(backup),newGroup=restored.aiGroups[0].id;assert.notEqual(newGroup,group);assert.equal(restored.maps[group],undefined);assert.equal(M.currentMap(restored,newGroup).nodes[0].factId,f.id);assert.deepEqual(Buffer.from(await store.mapAssetGet(restored._projectId,image.id)),png);
-  payload.mapImages=[];await assert.rejects(store.importBackup(gzipSync(JSON.stringify(payload))),/缺少地图底图/);
+  assert.deepEqual(M.mapBackgrounds(M.currentMap(restored,newGroup)),M.mapBackgrounds(m));
+  assert.deepEqual(Buffer.from(await store.mapAssetGet(restored._projectId,second.id)),secondPng);
+  payload.mapImages.pop();await assert.rejects(store.importBackup(gzipSync(JSON.stringify(payload))),/缺少地图底图/);
 });
 test('底图 API 拒绝路径穿越、非 PNG、过大像素和跨项目读取',async t=>{
   assert.throws(()=>checkedPng(Buffer.from('<svg/>')));const bad=Buffer.from(png);bad.writeUInt32BE(100000,16);assert.throws(()=>checkedPng(bad),/像素/);

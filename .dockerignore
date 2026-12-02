@@ -1,0 +1,12 @@
+*
+!package.json
+!server/
+!server/**
+!desktop/
+!desktop/store.mjs
+!desktop/map-assets.mjs
+!desktop/extraction-jobs.mjs
+!lib/
+!lib/**
+!ui/
+!ui/**

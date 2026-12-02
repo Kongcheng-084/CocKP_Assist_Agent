@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#F6EFE5">
+  <title>无光灯塔 · KP</title>
+  <link rel="stylesheet" href="mobile.css">
+  <script defer src="shared/character-data.js"></script>
+  <script defer src="shared/core.js"></script>
+  <script type="module" src="mobile.mjs"></script>
+</head>
+<body>
+  <header class="app-header"><div><span class="app-name">KP 备团台</span><h1 id="project-title">正在打开资料</h1></div><button id="module-info" aria-label="模组信息">ⓘ</button></header>
+  <main id="workspace"><p class="loading" role="status">正在读取内置资料…</p></main>
+  <nav class="bottom-nav" aria-label="主导航">
+    <button data-page="walls" aria-current="page">事实墙</button>
+    <button data-page="maps">地图</button>
+    <button data-page="pdf">原 PDF</button>
+    <button data-page="player">玩家材料</button>
+    <button data-page="notes">KP 手记</button>
+  </nav>
+  <dialog id="details" aria-labelledby="detail-title"><header><div><span id="detail-kind"></span><h2 id="detail-title"></h2></div><button data-close aria-label="关闭详情">×</button></header><div id="detail-body"></div></dialog>
+</body>
+</html>

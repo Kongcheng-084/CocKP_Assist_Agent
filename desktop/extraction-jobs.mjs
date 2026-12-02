@@ -31,7 +31,7 @@ export class ExtractionJobs{
   installReviewPlan(j);j.steps=j.steps.flatMap(s=>splitFailedStep(s,j.input));
   for(const s of j.steps)if(s.status!=='done'){s.status='pending';delete s.error;}j.status='queued';j.error='';await this.persist(j);this.emit();this.pump();return this.summary(j);}
  pump(){if(this.running||this.shuttingDown)return;const j=[...this.jobs.values()].find(j=>j.status==='queued');if(!j)return;this.running=j.id;this.controller=new AbortController();
-  this.run(j,this.controller.signal).catch(e=>{j.status='failed';j.error='检查点保存失败：'+cleanError(e);this.emit();}).finally(()=>{this.running=null;this.controller=null;this.pump();});
+  this.activeRun=this.run(j,this.controller.signal).catch(e=>{j.status='failed';j.error='检查点保存失败：'+cleanError(e);this.emit();}).finally(()=>{this.running=null;this.controller=null;this.pump();});
  }
  async run(j,signal){j.status='running';await this.persist(j);this.emit();try{
   const execute=await this.prepare(j);
@@ -56,5 +56,5 @@ export class ExtractionJobs{
   for(const s of j.steps)for(const r of s.result?.rejected||[])if(diagnosticKey({...r,stage:s.stage})===key){r.resolved=true;r.resolvedAt=new Date().toISOString();r.resolvedTitle=corrected.title;}
   j.result=mergeResults(j);try{await this.persist(j);}catch(e){Object.assign(j,before);throw e;}this.emit();return this.summary(j);
  }
- async shutdown(){this.shuttingDown=true;this.controller?.abort();for(const j of this.jobs.values())if(['queued','running'].includes(j.status)){j.status='paused';j.error='软件已退出，点击继续后恢复剩余批次。';for(const s of j.steps)if(s.status==='running')s.status='pending';await this.persist(j);}await this.queue;}
+ async shutdown(){this.shuttingDown=true;this.controller?.abort();for(const j of this.jobs.values())if(['queued','running'].includes(j.status)){j.status='paused';j.error='服务已停止，点击继续后恢复剩余批次。';for(const s of j.steps)if(s.status==='running')s.status='pending';await this.persist(j);}await this.activeRun;await this.queue;}
 }

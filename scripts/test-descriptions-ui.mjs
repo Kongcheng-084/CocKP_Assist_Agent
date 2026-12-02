@@ -1,19 +1,48 @@
-import {app,net,safeStorage} from 'electron';import fs from 'node:fs/promises';import path from 'node:path';import crypto from 'node:crypto';import assert from 'node:assert/strict';import {pathToFileURL} from 'node:url';
+import {app} from 'electron';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {createKeeperServer} from '../server/app.mjs';
+import {passwordHash} from '../server/security.mjs';
+
 const base=process.argv.includes('--release')?path.resolve('release/'+JSON.parse(await fs.readFile('package.json','utf8')).version+'/win-unpacked/resources/app.asar'):path.resolve('.');
-const {Store,atomicWrite}=await import(pathToFileURL(path.join(base,'desktop/store.mjs')));const root=path.resolve('.runtime/description-ui-'+crypto.randomUUID());process.argv.push('--data-dir='+root);
-const init=Store.prototype.init;Store.prototype.init=async function(seed){await init.call(this,seed);await this.patchSettings({provider:'deepseek',models:{deepseek:'test-model'}});await atomicWrite(path.join(root,'deepseek-key.dat'),Buffer.from('mock'));return this;};safeStorage.decryptStringAsync=async()=>({result:'mock-key-for-test'});
-let calls=0;net.fetch=async(_url,o)=>{calls++;assert.ok(JSON.parse(o.body).messages[1].content.includes('候车室'));return Response.json({choices:[{finish_reason:'stop',message:{content:'雨滴敲在候车室的窗上。'}}]});};
-const timeout=setTimeout(()=>{console.error('Description UI timeout');app.exit(1);},30000);
-app.on('browser-window-created',(_e,win)=>win.webContents.once('did-finish-load',()=>setTimeout(async()=>{try{
- const js=s=>win.webContents.executeJavaScript(s),click=a=>js('document.querySelector('+JSON.stringify('[data-action="'+a+'"]')+').click()'),pause=()=>new Promise(r=>setTimeout(r,100));
- await js('document.querySelector("[data-view=facts]").click();document.querySelector("[data-action=wall][data-id=descriptions]").click()');assert.equal(await js('!!document.querySelector("[data-view=descriptions]")'),false);assert.equal(await js('document.querySelectorAll(".wall-tab").length'),6);await click('desc-new');
- await js('for(const [key,value] of [["title","候车室"],["overview","旧候车室，下着雨。"],["text","原有手写正文"]]){const e=document.querySelector("#desc-"+key);e.value=value;e.dispatchEvent(new Event("input",{bubbles:true}));}');
+const root=path.resolve('.runtime/description-ui-'+crypto.randomUUID());
+const password='synthetic-description-password';
+const config={root:path.join(root,'server'),origin:'http://localhost:4176',passwordHash:await passwordHash(password),masterKey:crypto.randomBytes(32).toString('hex')};
+const requests=[];
+const resultText='雨滴敲在候车室的窗上。';
+const backend=await createKeeperServer(config,{fetchImpl:async(_url,options)=>{
+ const payload=JSON.parse(options.body);assert.equal(payload.model,'test-model');requests.push(JSON.parse(payload.messages[1].content));
+ return Response.json({choices:[{finish_reason:'stop',message:{content:resultText}}]});
+}});
+await new Promise(resolve=>backend.server.listen(0,'127.0.0.1',resolve));
+const port=backend.server.address().port;config.origin='http://localhost:'+port;
+const instanceId=JSON.parse(await fs.readFile(path.join(config.root,'.server-instance.json'),'utf8')).id;
+const profile=path.join(root,'profile.json');
+await fs.writeFile(profile,JSON.stringify({host:'localhost',user:'test',sshPort:22,localPort:port,remotePort:port,instanceId}));
+process.argv.push('--cloud-profile='+profile,'--client-data-dir='+path.join(root,'client'));
+const timeout=setTimeout(()=>{console.error('Description UI timeout');app.exit(1);},40000);
+async function exercise() {
+ const {cloudClientReady}=await import(pathToFileURL(path.join(base,'desktop/cloud-main.mjs')));
+ const {window:win}=await cloudClientReady;
+ const js=s=>win.webContents.executeJavaScript(s),click=a=>js('document.querySelector('+JSON.stringify('[data-action="'+a+'"]')+').click()'),pause=()=>new Promise(r=>setTimeout(r,80));
+ async function until(fn){for(let i=0;i<125;i++){try{if(await fn())return;}catch{}await pause();}throw Error('Expected desktop control did not appear');}
+ await until(()=>js('!!document.querySelector("#login")'));
+ await js(`document.querySelector('#password').value=${JSON.stringify(password)};document.querySelector('#login').requestSubmit()`);
+ await until(()=>js('!!document.querySelector("[data-view=facts]")'));
+ assert.equal(await js('window.keeperDesktop.localFirst'),true);
+ await js(`(async()=>{await window.keeperDesktop.setKey('deepseek','synthetic-test-key-0123456789');await window.keeperDesktop.saveSettings({provider:'deepseek',model:'test-model'});})()`);
+ await js('document.querySelector("[data-view=facts]").click();document.querySelector("[data-action=wall][data-id=descriptions]").click()');assert.equal(await js('!!document.querySelector("[data-view=descriptions]")'),false);assert.equal(await js('document.querySelectorAll(".wall-tab").length'),6);assert.deepEqual(await js('Array.from(document.querySelectorAll(".page-heading button"),b=>b.textContent.trim())'),['自定义事实']);
+ await click('custom-fact');assert.equal(await js('document.querySelector("#custom-category").value'),'description');
+ await js('for(const [key,value] of [["title","候车室"],["overview","旧候车室，下着雨。"],["text","原有手写正文"]]){const e=document.querySelector((key==="overview"?"#desc-":"#custom-")+key);e.value=value;e.dispatchEvent(new Event("input",{bubbles:true}));}');
  await click('desc-generate');for(let i=0;i<30&&!await js('!!document.querySelector("[data-action=desc-run]")');i++)await pause();await click('desc-run');
- for(let i=0;i<40&&!await js('!!document.querySelector("[data-action=desc-adopt]")');i++)await pause();assert.equal(await js('document.querySelector("#desc-text").value'),'原有手写正文');assert.equal(calls,1);
- await click('desc-adopt');assert.equal(await js('document.querySelector("#desc-text").value'),'雨滴敲在候车室的窗上。');await click('desc-save');await js('window.KeeperDesktopUI.flush()');
+ for(let i=0;i<40&&!await js('!!document.querySelector("[data-action=desc-adopt]")');i++)await pause();assert.equal(await js('document.querySelector("#custom-text").value'),'原有手写正文');assert.equal(requests.length,1);
+ await click('desc-adopt');assert.equal(await js('document.querySelector("#custom-text").value'),'雨滴敲在候车室的窗上。');await click('custom-save');await js('window.KeeperDesktopUI.flush()');
  const before=await js('window.keeperDesktop.bootstrap().then(b=>b.state)');assert.equal(before.descriptions.length,1);assert.equal(before.descriptions[0].text,'雨滴敲在候车室的窗上。');
  const loaded=new Promise(r=>win.webContents.once('did-finish-load',r));await js('location.reload();void 0');await loaded;await pause();assert.ok(await js('document.querySelector(".evidence-title").textContent.includes("候车室")'));
- await click('peek');await pause();assert.equal(await js('getComputedStyle(document.querySelector(".evidence-details")).display'),'block');await fs.writeFile('release/description-wall-ui.png',(await win.webContents.capturePage()).toPNG());
+ await click('peek');await pause();assert.equal(await js('getComputedStyle(document.querySelector(".evidence-details")).display'),'block');
  // Cancel must not write to an existing description.
  await click('desc-edit');await js('document.querySelector("#desc-text").value="不保存的修改";document.querySelector("#desc-text").dispatchEvent(new Event("input",{bubbles:true}))');await click('desc-cancel');assert.equal(await js('window.keeperDesktop.bootstrap().then(b=>b.state.descriptions[0].text)'),'雨滴敲在候车室的窗上。');
  const mapClick=a=>js('document.querySelector('+JSON.stringify('[data-map-action="'+a+'"]')+').click()');
@@ -24,6 +53,73 @@ app.on('browser-window-created',(_e,win)=>win.webContents.once('did-finish-load'
  await mapClick('preview');await js('document.querySelector("#map-preview-search").value="候车室";document.querySelector("#map-preview-search").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("[data-map-action=locate]").click()');assert.equal(await js('document.querySelector(".map-fact-text").textContent'),'地图上同步的完整描写');assert.equal(await js('!!document.querySelector("[data-map-action=fact-source]")'),false);
  await js('window.KeeperDesktopUI.flush()');const withMap=await js('window.keeperDesktop.bootstrap().then(b=>b.state)');assert.ok(withMap.maps.manual.items[0].nodes.every(n=>n.sourceType==='description'));assert.deepEqual(withMap.facts,before.facts);
  await mapClick('edit-mode');await js('document.querySelector("[data-action=wall][data-id=descriptions]").click()');await click('desc-delete');await click('desc-confirm-delete');await js('window.KeeperDesktopUI.flush()');assert.equal(await js('window.keeperDesktop.bootstrap().then(b=>b.state.descriptions.length)'),0);
- clearTimeout(timeout);console.log('DESCRIPTION_UI_PASSED modal save cancel expand reload mapAdd drag preview linkedEdit delete');app.exit(0);
- }catch(e){console.error(e.stack);app.exit(1);}},200)));
-await import(pathToFileURL(path.join(base,'desktop/main.mjs')));
+ // Start on another wall and create a module-wide description through the common button.
+ await js('document.querySelector("[data-action=wall][data-id=clue]").click()');
+ await click('custom-fact');
+ assert.equal(await js('getComputedStyle(document.querySelector("[data-action=desc-generate]")).display'),'none');
+ await js(`const cat=document.querySelector('#custom-category');
+ document.querySelector('#custom-title').value='灯光';document.querySelector('#custom-text').value='窗外的灯光。';document.querySelector('#custom-layer').value='7';
+ cat.value='description';cat.dispatchEvent(new Event('change',{bubbles:true}));
+ document.querySelector('#desc-overview').value='旧灯塔里的候车室';document.querySelector('#desc-tone').value='悬疑不安';document.querySelector('#desc-length').value='简洁';
+ for(const value of ['clue','description']){cat.value=value;cat.dispatchEvent(new Event('change',{bubbles:true}));}`);
+ assert.equal(await js('document.querySelector("[data-action=desc-generate]").checkVisibility()'),true);
+ await click('desc-generate');await until(()=>js('!!document.querySelector("[data-action=desc-run]")'));await click('desc-resume');
+ assert.equal(await js('document.querySelector("#custom-text").value'),'窗外的灯光。');assert.equal(requests.length,1);
+ await click('desc-generate');await until(()=>js('!!document.querySelector("[data-action=desc-run]")'));await click('desc-run');
+ await until(()=>js('!!document.querySelector("[data-action=desc-adopt]")'));await click('desc-adopt');
+ assert.deepEqual(requests[1],{overview:'旧灯塔里的候车室',tone:'悬疑不安',length:'约 150–250 字'});
+ assert.equal(await js('document.querySelector("#custom-title").value'),'灯光');
+ assert.equal(await js('document.querySelector("#custom-text").value'),resultText);
+ await click('custom-save');await js('window.KeeperDesktopUI.flush()');
+ const manual=await js('window.keeperDesktop.bootstrap().then(b=>b.state)');
+ assert.equal(manual.wall,'descriptions');assert.equal(manual.descriptions[0].text,resultText);assert.equal(manual.descriptions.length,1);assert.equal(manual.descriptions[0].layer,7);assert.deepEqual(manual.facts,before.facts);
+ await click('custom-fact');assert.equal(await js('document.querySelector("#custom-category").value'),'description');await click('close');
+ await js('document.querySelector("[data-action=wall][data-id=scene]").click()');await mapClick('map');await mapClick('new');await mapClick('create-map');
+ await js('document.querySelector("[data-map-action=filter][data-id=description]").click()');
+ async function place() {
+   await mapClick('add');
+   await js(`document.querySelector('[data-map-field=x]').value='10';document.querySelector('[data-map-field=y]').value='20';`);await mapClick('apply-node');
+   return js('document.querySelector(".map-node.is-selected").dataset.mapNode');
+ }
+ const first=await place(),second=await place();
+ const front=()=>js(`(()=>{const r=document.querySelector('.map-node').getBoundingClientRect();return document.elementFromPoint(r.x+20,r.y+20)?.closest('[data-map-node]')?.dataset.mapNode})()`);
+ assert.equal(await front(),second);
+ await js('document.querySelector("[data-map-field=layer]").value="-3"');await mapClick('apply-node');
+ assert.equal(await front(),first);await mapClick('preview');assert.equal(await front(),first);
+ await mapClick('edit-mode');await mapClick('undo');assert.equal(await front(),second);
+ await mapClick('redo');assert.equal(await front(),first);
+ await js('window.KeeperDesktopUI.flush()');
+ const reloaded=await js('window.keeperDesktop.bootstrap().then(b=>b.state)');
+ const restored=reloaded.maps.manual.items.find(m=>m.id===reloaded.maps.manual.activeId);
+ assert.equal(restored.nodes.find(n=>n.id===second).layer,-3);
+ // Sample a pixel inside both rectangles in the PNG emitted by the real exporter.
+ const colors=await js(`(async()=>{
+   const {exportMapPng}=await import('./map-export.mjs');
+   const map=${JSON.stringify(restored)},src=()=>({title:'灯光',layer:7});
+   map.nodes[0].color='sand';map.nodes[1].color='sage';
+   const original=HTMLAnchorElement.prototype.click;
+   async function pixel() {
+     let bitmap;
+     HTMLAnchorElement.prototype.click=function(){bitmap=fetch(this.href).then(r=>r.blob()).then(blob=>createImageBitmap(blob));};
+     await exportMapPng(map,src);const image=await bitmap;
+     const c=document.createElement('canvas');c.width=image.width;c.height=image.height;
+     const ctx=c.getContext('2d');ctx.drawImage(image,0,0);image.close();return [...ctx.getImageData(81,126,1,1).data];
+   }
+   try{const lower=await pixel();map.nodes[1].layer=7;return [lower,await pixel()];}finally{HTMLAnchorElement.prototype.click=original;}
+ })()`);
+ assert.deepEqual(colors,[[234,216,195,255],[220,225,209,255]]);
+ await js('document.querySelector("[data-action=wall][data-id=clue]").click()');await click('custom-fact');
+ await js(`document.querySelector('#custom-title').value='测试线索';document.querySelector('#custom-text').value='正文';`);
+ await click('custom-save');await js('window.KeeperDesktopUI.flush()');
+ const id=await js('window.keeperDesktop.bootstrap().then(b=>b.state.facts.at(-1).id)');
+ await js(`document.querySelector('[data-action=approve][data-id="${id}"]').click();document.querySelector('[data-action=edit][data-id="${id}"]').click();document.querySelector('#edit-layer').value='-8';`);
+ await click('save-edit');await js('window.KeeperDesktopUI.flush()');
+ const changed=await js('window.keeperDesktop.bootstrap().then(b=>b.state.facts.at(-1))');
+ assert.equal(changed.layer,-8);assert.equal(changed.approved,true);
+ await js('window.keeperDesktop.syncNow()');
+ const synced=(await backend.store.load(manual._projectId)).descriptions;
+ assert.equal(synced.filter(d=>d.title==='灯光'&&d.layer===7&&d.text===resultText).length,1);
+ assert.equal(requests.length,2);
+ clearTimeout(timeout);console.log('DESCRIPTION_UI_PASSED desktop_local_first one_entry two_creation_paths mock_deepseek adopt_save_sync edit_map_layers');app.exit(0);
+}
+exercise().catch(error=>{console.error(error.stack);clearTimeout(timeout);app.exit(1);});

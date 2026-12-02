@@ -1,15 +1,164 @@
-export function createDescriptions(H){
- const {esc,btn,icon}=H;let draft=null,busy=false,query='';const list=()=>H.getState().descriptions||[];
- function page(){const shown=list().filter(d=>(d.title+' '+d.text).includes(query));return `${draft&&(busy||draft.generatedText)?`<div style="margin-bottom:16px">${btn('desc-resume',busy?'查看扩写进度':'查看未保存的扩写草稿')}</div>`:''}<div class="wall-toolbar"><div class="wall-progress">${list().length} 张描述<span class="description-scope">本模组共用</span></div><div class="wall-tools"><label class="search">${icon('search')}<input id="desc-search" aria-label="搜索描述" placeholder="搜索描述" value="${esc(query)}"></label></div></div><section class="mosaic-wall"><div class="mosaic-grid" data-count="${shown.length}">${shown.map((d,i)=>`<article class="evidence-card mosaic-tile tone-${i%4} shape-${i%7}" data-evidence-id="${d.id}"><div class="evidence-paper"><button class="evidence-title" data-action="peek" data-id="${d.id}" aria-expanded="false">${esc(d.title||'未命名描述')}</button><div class="evidence-details"><div class="detail-meta">${d.model?'AI 扩写 / KP 编辑':'手写描述'}</div><p class="evidence-text">${esc(d.text||'尚未填写正文')}</p><div class="evidence-card-footer"><div class="button-group"><button class="icon-button" data-action="desc-edit" data-id="${d.id}" aria-label="编辑 ${esc(d.title)}">${icon('edit')}</button><button class="icon-button" data-action="desc-delete" data-id="${d.id}" aria-label="删除 ${esc(d.title)}">${icon('close')}</button></div></div></div></div></article>`).join('')||'<div class="wall-empty">暂无描述</div>'}</div></section>`;}
- function showEditor(){
-  const d=draft;if(!d)return;const disabled=busy?'disabled':'';
-  H.modal(list().some(x=>x.id===d.id)?'编辑描述卡片':'新建描述卡片',`<div data-description-editor><div class="form-row"><label for="desc-title">标题</label><input id="desc-title" maxlength="120" value="${esc(d.title)}" ${disabled}></div><div class="form-row"><label for="desc-text">内容</label><textarea id="desc-text" maxlength="15000" ${disabled}>${esc(d.text)}</textarea></div><details ${d.text?'':'open'}><summary>AI 扩写</summary><div class="form-row"><label for="desc-overview">场景概述</label><textarea id="desc-overview" maxlength="12000" ${disabled}>${esc(d.overview)}</textarea></div><div class="form-pair">${['tone','length'].map((key,i)=>`<div class="form-row"><label for="desc-${key}">${i?'篇幅':'氛围'}</label><select id="desc-${key}" ${disabled}>${(i?['简洁','细致','详尽']:['克制写实','悬疑不安','阴森压迫']).map(v=>`<option ${d[key]===v?'selected':''}>${v}</option>`).join('')}</select></div>`).join('')}</div>${btn('desc-generate',busy?'扩写中…':'AI 扩写','secondary',disabled)}<p class="muted" style="font-size:12px;margin:12px 0">使用当前服务商与模型，仅发送概述、氛围和篇幅。失败不自动重试。</p></details>${d.generatedText?`<details open><summary>AI 扩写草稿 · ${esc(d.model)}</summary><p class="evidence-text">${esc(d.generatedText)}</p>${btn('desc-adopt','采用草稿')}${btn('desc-discard','丢弃草稿','ghost')}</details>`:''}</div>`,btn('desc-cancel',busy?'关闭':'取消')+btn('desc-save','保存修改','',disabled),true);
+import {newDescription, saveDescription} from './descriptions.mjs';
+import {layerField, readLayer, wallStackRanks} from './card-layers.mjs';
+import {characterFields} from './character-ui.mjs';
+
+export function createDescriptions(H) {
+ const {esc,btn,icon,C}=H;
+ const $=selector=>document.querySelector(selector);
+ const list=()=>H.getState().descriptions||[];
+ const categories={...C.categories,description:'描述'};
+ const pending=new Map();
+ let current=null, running=null, query='';
+
+ function resumeButtons() {
+   return [...pending.values()].filter(s=>s.project===H.getState()).map(s=>
+     btn('desc-resume',(running===s?'查看扩写进度':'查看扩写草稿')+' · '+esc(s.card.title||'未命名描述'),'secondary small',`data-id="${esc(s.card.id)}"`)
+   ).join('');
  }
- function edit(id){if(busy)return H.toast('请等待当前扩写完成。');const d=list().find(d=>d.id===id);if(!d)return;draft=structuredClone(d);showEditor();}
- function save(){if(!draft||busy)return;const d={...draft,title:draft.title.trim(),text:draft.text.trim()};if(!d.title||!d.text)return H.toast('标题和内容都需要填写。');const s=H.getState();s.descriptions??=[];const i=s.descriptions.findIndex(x=>x.id===d.id);if(i<0){if(s.descriptions.length>=5000)return H.toast('描述数量已达上限。');s.descriptions.push(d);}else s.descriptions[i]=d;draft=null;H.save();H.close();H.render();H.toast('描述已保存。');}
- async function generate(){if(!draft||busy)return;if(!draft.overview.trim())return H.toast('请先填写场景概述。');const d=draft,config=await window.keeperDesktop.settings();if(draft!==d||!document.querySelector('[data-description-editor]'))return;if(!config.configured)return H.toast('请先在应用设置中保存当前服务商密钥。');H.modal('确认扩写',`<p>${esc(config.providerName)} · ${esc(config.model)}</p><p>将发送当前场景概述，生成可编辑草稿。按服务商实际用量计费。</p>`,btn('desc-resume','返回编辑')+btn('desc-run','开始扩写'));}
- async function run(){if(!draft||busy)return;const d=draft,state=H.getState();busy=true;showEditor();H.render();try{const result=await window.keeperDesktop.expandDescription({overview:d.overview,tone:d.tone,length:d.length});if(H.getState()!==state)return;d.generatedText=result.text;d.model=result.model;d.provider=result.provider;H.toast('扩写完成，请采用后保存修改。');}catch(e){H.toast(e.message);}finally{busy=false;if(H.getState()===state){if(document.querySelector('[data-description-editor]')&&draft===d)showEditor();H.render();}}}
- document.addEventListener('input',e=>{if(e.target.id==='desc-search'){query=e.target.value;const pos=e.target.selectionStart;H.render();const input=document.querySelector('#desc-search');input?.focus();input?.setSelectionRange(pos,pos);return;}if(draft&&!busy&&e.target.closest('[data-description-editor]')){const key=e.target.id.replace('desc-','');if(['title','overview','text'].includes(key))draft[key]=e.target.value;}});
- document.addEventListener('change',e=>{if(draft&&!busy&&e.target.closest('[data-description-editor]')){const key=e.target.id.replace('desc-','');if(['tone','length'].includes(key))draft[key]=e.target.value;}});
- return {page,edit,actions:{'desc-new':()=>{if(busy)return H.toast('请等待当前扩写完成。');draft={id:crypto.randomUUID(),title:'',overview:'',text:'',tone:'克制写实',length:'细致'};query='';showEditor();},'desc-edit':edit,'desc-save':save,'desc-resume':showEditor,'desc-cancel':()=>{if(!busy)draft=null;H.close();H.render();},'desc-generate':generate,'desc-run':run,'desc-adopt':()=>{if(draft?.generatedText){draft.text=draft.generatedText;delete draft.generatedText;showEditor();}},'desc-discard':()=>{if(draft){delete draft.generatedText;showEditor();}},'desc-delete':id=>{if(busy)return H.toast('请等待当前扩写完成。');H.modal('删除描述','<p>删除这张描述卡片？关联的地图标记会显示“描述已移除”。</p>',btn('close','取消')+btn('desc-confirm-delete','删除','','data-id="'+id+'"'));},'desc-confirm-delete':id=>{if(busy)return;H.getState().descriptions=list().filter(d=>d.id!==id);if(draft?.id===id)draft=null;H.save();H.close();H.render();}}};
+ function page(){const ranks=wallStackRanks(list());const shown=list().filter(d=>(d.title+' '+d.text).includes(query));return `${resumeButtons()}<div class="wall-toolbar"><div class="wall-progress">${list().length} 张描述<span class="description-scope">本模组共用</span></div><div class="wall-tools"><label class="search">${icon('search')}<input id="desc-search" aria-label="搜索描述" placeholder="搜索描述" value="${esc(query)}"></label></div></div><section class="mosaic-wall"><div class="mosaic-grid" data-count="${shown.length}">${shown.map((d,i)=>`<article class="evidence-card mosaic-tile tone-${i%4} shape-${i%7}" data-evidence-id="${d.id}" style="--wall-stack:${ranks.get(d.id)}"><div class="evidence-paper"><button class="evidence-title" data-action="peek" data-id="${d.id}" aria-expanded="false">${esc(d.title||'未命名描述')}</button><div class="evidence-details"><div class="detail-meta">${d.model?'AI 扩写 / KP 编辑':'手写描述'}</div><p class="evidence-text">${esc(d.text||'尚未填写正文')}</p><div class="evidence-card-footer"><div class="button-group"><button class="icon-button" data-action="desc-edit" data-id="${d.id}" aria-label="编辑 ${esc(d.title)}">${icon('edit')}</button><button class="icon-button" data-action="desc-delete" data-id="${d.id}" aria-label="删除 ${esc(d.title)}">${icon('close')}</button></div></div></div></div></article>`).join('')||'<div class="wall-empty">暂无描述</div>'}</div></section>`;}
+
+ function session(card, isNew, category='description', characterType='unknown') {
+   return {card,isNew,category,characterType,statsText:'',project:H.getState(),checking:false,request:null};
+ }
+ function editorFor(s) {
+   const form=$('[data-description-editor]');
+   return s && form?.dataset.descriptionEditor===s.card.id && s.project===H.getState() ? form : null;
+ }
+ function option(value,label,selected) {
+   return `<option value="${esc(value)}" ${selected===value?'selected':''}>${esc(label)}</option>`;
+ }
+ function descriptionTools(s,disabled) {
+   const d=s.card;
+   return `<section data-description-tools>
+     ${d.generatedText?`<details open><summary>AI 扩写草稿 · ${esc(d.model)}</summary><p class="evidence-text">${esc(d.generatedText)}</p>${btn('desc-adopt','采用草稿','secondary',disabled)}${btn('desc-discard','丢弃草稿','ghost',disabled)}</details>`:''}
+     <div class="form-row"><label for="desc-overview">场景概述</label><textarea id="desc-overview" rows="3" maxlength="12000" placeholder="写下调查员初见这个场景时能看到、听到或闻到的事物" ${disabled}>${esc(d.overview)}</textarea></div>
+     <div class="form-pair">${[['tone','氛围',['克制写实','悬疑不安','阴森压迫']],['length','篇幅',['简洁','细致','详尽']]].map(([key,label,choices])=>
+       `<div class="form-row"><label for="desc-${key}">${label}</label><select id="desc-${key}" ${disabled}>${choices.map(v=>option(v,v,d[key])).join('')}</select></div>`).join('')}</div>
+   </section>`;
+ }
+ function displayCategory() {
+   const s=current, form=editorFor(s);
+   if(!form)return;
+   if(s.isNew)s.category=$('#custom-category').value;
+   const description=s.category==='description';
+   form.querySelector('[data-description-tools]').hidden=!description;
+   $('[data-action=desc-generate]').hidden=!description;
+   if(s.isNew){
+     $('#custom-character-fields').hidden=s.category!=='npc';
+     $('#custom-stats').closest('.form-row').hidden=description;
+     $('#custom-scope').textContent=description?'保存到本模组共用的描述墙。':'保存到当前记录，等待确认。';
+   }
+ }
+ function showEditor(s) {
+   if(!s || s.project!==H.getState())return;
+   current=s;
+   s.request=null;
+   const d=s.card, prefix=s.isNew?'custom':'desc', disabled=running===s?'disabled':'';
+   const selectCategory=s.isNew?`<div class="form-row"><label for="custom-category">分类</label><select id="custom-category" ${disabled}>${Object.entries(categories).map(([id,label])=>option(id,label,s.category)).join('')}</select></div>`:'';
+   H.modal(s.isNew?'自定义事实':'编辑描述卡片',`<div data-description-editor="${esc(d.id)}">
+     <div class="form-row"><label for="${prefix}-title">标题</label><input id="${prefix}-title" maxlength="120" value="${esc(d.title)}" ${disabled}></div>
+     <div class="form-row"><label for="${prefix}-text">正文</label><textarea id="${prefix}-text" maxlength="15000" ${disabled}>${esc(d.text)}</textarea></div>
+     ${selectCategory}${descriptionTools(s,disabled)}${layerField(prefix+'-layer',d,!!disabled)}
+     ${s.isNew?characterFields({category:s.category,character_type:s.characterType},esc,'custom')+'<small id="custom-scope" class="muted"></small>':''}
+   </div>`,btn('desc-cancel',disabled?'关闭':'取消')+btn('desc-generate',disabled?'扩写中…':'AI 扩写','secondary',disabled)+btn(s.isNew?'custom-save':'desc-save',s.isNew?'保存':'保存修改','',disabled),true);
+   if(s.isNew)$('#custom-stats').value=s.statsText;
+   displayCategory();
+ }
+ function capture(s) {
+   const prefix=s.isNew?'custom':'desc';
+   const layer=readLayer($('#'+prefix+'-layer'));
+   Object.assign(s.card,{title:$('#'+prefix+'-title').value,text:$('#'+prefix+'-text').value,layer,
+     overview:$('#desc-overview').value,tone:$('#desc-tone').value,length:$('#desc-length').value});
+   if(s.isNew){s.category=$('#custom-category').value;s.characterType=$('#custom-character').value;s.statsText=$('#custom-stats').value;}
+ }
+ function create(category,characterType) {showEditor(session(newDescription(),true,category,characterType));}
+ function edit(id) {
+   const card=list().find(d=>d.id===id);
+   if(card)showEditor(pending.get(id)?.project===H.getState()?pending.get(id):session(structuredClone(card),false));
+ }
+ function save() {
+   const s=current;
+   if(!editorFor(s)||running===s)return;
+   capture(s);
+   const description=s.category==='description';
+   if(description) {
+     saveDescription(s.project,s.card);
+     if(s.isNew){s.project.wall='descriptions';query='';}
+   } else {
+     H.addFact({title:s.card.title,text:s.card.text,layer:s.card.layer,category:s.category,
+       character_type:s.characterType,stats:C.characters.parseStats(s.statsText)});
+   }
+   pending.delete(s.card.id);current=null;
+   H.save();H.close();H.render();H.toast(description?'描述已保存。':'已添加自定义事实，请核对后确认。');
+ }
+ async function generate() {
+   const s=current, form=editorFor(s);
+   if(!form || s.category!=='description'||s.checking)return;
+   if(running)return H.toast('请等待当前扩写完成。');
+   capture(s);
+   if(!s.card.overview.trim()){$('#desc-overview').focus();return H.toast('请先填写场景概述。');}
+   s.checking=true;
+   try {
+     const config=await window.keeperDesktop.settings();
+     if(editorFor(s)!==form || current!==s || s.category!=='description')return;
+     if(!config.configured)return H.toast('请先在应用设置中保存当前服务商密钥。');
+     capture(s);
+     const {overview,tone,length}=s.card;
+     if(!overview.trim())return H.toast('请先填写场景概述。');
+     s.request={overview,tone,length};
+     H.modal('确认扩写',`<p>${esc(config.providerName)} · ${esc(config.model)}</p><p>将发送场景概述、氛围和篇幅。按服务商实际用量计费。</p>`,btn('desc-resume','返回编辑')+btn('desc-run','开始扩写'));
+   } finally {s.checking=false;}
+ }
+ async function run() {
+   const s=current;
+   if(!s?.request || running || s.project!==H.getState())return;
+   const spec=s.request;
+   running=s;pending.set(s.card.id,s);showEditor(s);H.render();
+   try {
+     const result=await window.keeperDesktop.expandDescription(spec);
+     Object.assign(s.card,{generatedText:result.text,model:result.model,provider:result.provider});
+     if(s.project===H.getState())H.toast('扩写完成，可以查看并采用草稿。');
+   } catch(e) {
+     if(s.project===H.getState())H.toast(e.message||'扩写失败，可以重新尝试。');
+   } finally {
+     running=null;
+     if(s.project===H.getState()){
+       if(current===s&&editorFor(s))showEditor(s);
+       H.render();
+     }else pending.delete(s.card.id);
+   }
+ }
+ function applySuggestion(adopt) {
+   const s=current;
+   if(!editorFor(s)||running===s||!s.card.generatedText)return;
+   capture(s);
+   if(adopt)s.card.text=s.card.generatedText;
+   delete s.card.generatedText;
+   showEditor(s);
+ }
+ function cancel() {
+   if(current&&running!==current)pending.delete(current.card.id);
+   current=null;H.close();H.render();
+ }
+ document.addEventListener('change',e=>{if(e.target.id==='custom-category')displayCategory();});
+ document.addEventListener('input',e=>{
+   if(e.target.id!=='desc-search')return;
+   query=e.target.value;const pos=e.target.selectionStart;H.render();
+   const input=$('#desc-search');input?.focus();input?.setSelectionRange(pos,pos);
+ });
+ return {page,create,edit,actions:{
+   'custom-save':save,'desc-edit':edit,'desc-save':save,'desc-generate':generate,'desc-run':run,
+   'desc-resume':id=>showEditor(id?pending.get(id):current),'desc-cancel':cancel,
+   'desc-adopt':()=>applySuggestion(true),'desc-discard':()=>applySuggestion(false),
+   'desc-delete':id=>{
+     if(running?.card.id===id)return H.toast('请等待当前扩写完成。');
+     H.modal('删除描述','<p>删除这张描述卡片？关联的地图标记会显示“描述已移除”。</p>',btn('close','取消')+btn('desc-confirm-delete','删除','',`data-id="${esc(id)}"`));
+   },
+   'desc-confirm-delete':id=>{
+     if(running?.card.id===id)return;
+     H.getState().descriptions=list().filter(d=>d.id!==id);pending.delete(id);
+     if(current?.card.id===id)current=null;
+     H.save();H.close();H.render();
+   }
+ }};
 }

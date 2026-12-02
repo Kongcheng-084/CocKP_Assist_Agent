@@ -1,0 +1,6 @@
+---
+description: 每次完成 KP 备团台更新后同步 GitHub
+alwaysApply: true
+---
+
+按 [AGENTS.md](../../AGENTS.md) 的发布规则验证、提交、推送和核对远端。

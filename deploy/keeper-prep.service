@@ -1,0 +1,31 @@
+[Unit]
+Description=Keeper Prep private web application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=keeper-prep
+Group=keeper-prep
+WorkingDirectory=/opt/keeper-prep/current
+EnvironmentFile=/etc/keeper-prep/app.env
+ExecStart=/opt/keeper-prep/runtime/node/bin/node --max-old-space-size=768 /opt/keeper-prep/current/server/start.mjs
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+StateDirectory=keeper-prep
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+MemoryHigh=1G
+MemoryMax=1400M
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target

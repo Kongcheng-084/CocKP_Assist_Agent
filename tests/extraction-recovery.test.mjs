@@ -8,6 +8,26 @@ test('只剩一块时按完整字符拆分，引用编号保持不变，片段�
 test('拆分块完成一半时不虚报整块覆盖，全部片段完成后才计入',()=>{const input=document(1),parts=splitFailedStep({stage:'detail',target_ids:['p0'],status:'failed',error:'输出未完成'},input),job={input,policyVersion:3,steps:parts};parts[0].result=result({blocks:[focusedBlock(parts[0],input.blocks[0])]});assert.deepEqual(mergeResults(job).coverage.processed_block_ids,[]);parts[1].result=result({blocks:[focusedBlock(parts[1],input.blocks[0])]});assert.deepEqual(mergeResults(job).coverage.processed_block_ids,['p0']);});
 let seq=0;function request(){return new Request('https://keeper.desktop/api/extract',{method:'POST',headers:{origin:'https://keeper.desktop','oai-authenticated-user-id':'recovery-'+seq++,'content-type':'application/json'},body:JSON.stringify(document(1))});}
 const env={AI_PROVIDER:'deepseek',AI_MODEL:'deepseek-flash',AI_API_KEY:'local-test-key'};
+test('提取请求与截断诊断使用同一输出上限，自定义模型沿用兼容预算', async () => {
+ const cases = [
+  ['deepseek', 'deepseek-flash', 'max_tokens', 20_000],
+  ['openai', 'gpt-4.1-mini', 'max_output_tokens', 20_000],
+  ['openai', 'custom-model', 'max_output_tokens', 10_000],
+ ];
+ for (const [provider, model, parameter, expected] of cases) {
+  let payload;
+  const response = await extractRequest(request(), {...env, AI_PROVIDER:provider, AI_MODEL:model}, (_url, options) => {
+   payload = JSON.parse(options.body);
+   return Response.json(provider === 'deepseek'
+    ? {choices:[{finish_reason:'length'}]}
+    : {status:'incomplete', incomplete_details:{reason:'max_output_tokens'}});
+  });
+  const failure = await response.json();
+  assert.equal(payload[parameter], expected);
+  assert.equal(failure.code, 'output_truncated');
+  assert.equal(failure.diagnostic.output_limit, expected);
+ }
+});
 test('截断、其他结束原因和 JSON 错误明确区分，保存失败用量且不自动重发',async()=>{for(const [reason,content,code] of [['length','{','output_truncated'],['content_filter','','incomplete_output'],['stop','{','invalid_json']]){let calls=0;const r=await extractRequest(request(),env,()=>{calls++;return Response.json({choices:[{finish_reason:reason,message:{content}}],usage:{prompt_tokens:300,completion_tokens:10000}});}),data=await r.json();assert.equal(data.code,code);assert.equal(data.diagnostic.usage.output_tokens,10000);assert.equal(calls,1);assert.ok(!JSON.stringify(data).includes('local-test-key'));}});
 test('网络异常和整批校验异常不再混成相同网络报错',async()=>{let r=await extractRequest(request(),env,()=>{throw new Error('private transport detail');});assert.equal((await r.json()).code,'network_error');r=await extractRequest(request(),env,()=>Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({facts:[],issues:[],coverage:{processed_block_ids:['missing'],unreadable_block_ids:[]}})}}]}));assert.equal((await r.json()).code,'invalid_result');});
 test('单块失败只在手动继续后拆分，保留成功批、原文及引用，诊断可重载',async t=>{const root=await fs.mkdtemp(path.join(os.tmpdir(),'keeper-recovery-'));let fail=true,calls=0;const jobs=await new ExtractionJobs({root,prepare:async()=>async input=>{calls++;if(input.context.stage==='detail'&&fail){fail=false;throw Object.assign(new Error('输出达到长度上限'),{code:'output_truncated',diagnostic:{finish_reason:'length',usage:{input_tokens:200,output_tokens:10000}}});}return {result:result(input),usage:{input_tokens:30,output_tokens:20}};}}).init();t.after(async()=>{await jobs.shutdown();await fs.rm(root,{recursive:true,force:true});});const input=document(1),original=JSON.stringify(input),task=await jobs.start({input,projectId:crypto.randomUUID(),sourceName:'test',provider:'deepseek',model:'deepseek-flash'});const until=async fn=>{for(let i=0;i<400;i++){if(fn())return;await new Promise(r=>setTimeout(r,5));}throw Error('等待超时');};await until(()=>jobs.get(task.id).status==='failed'&&!jobs.running);const before=calls,first=jobs.get(task.id).steps[0];assert.equal(jobs.get(task.id).steps[1].failure.code,'output_truncated');assert.equal(jobs.get(task.id).failedUsage.output_tokens,10000);assert.equal(calls,before);await jobs.resume(task.id);await until(()=>jobs.get(task.id).status==='completed'&&!jobs.running);const finished=jobs.get(task.id);assert.deepEqual(finished.steps[0],first);assert.ok(finished.steps.some(s=>s.focus));assert.equal(JSON.stringify(input),original);assert.equal(finished.result.coverage.unprocessed_block_ids.length,0);const restarted=await new ExtractionJobs({root,prepare:()=>{throw Error('不可自动请求');}}).init();assert.equal(restarted.get(task.id).failureHistory[0].finish_reason,'length');await restarted.shutdown();});
