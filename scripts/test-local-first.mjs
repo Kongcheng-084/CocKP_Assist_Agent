@@ -126,7 +126,7 @@ async function run(){let win;try{
  step='new-project';const newId=await js(`(async()=>{const s=window.KeeperDesktopUI.currentState();s.maps={};s.title='离线新项目';const created=await window.keeperDesktop.createProject(s);await window.keeperDesktop.syncNow();return created._projectId;})()`);assert.equal((await backend.store.load(newId)).title,'离线新项目');
  step='conflict';await js(`window.keeperDesktop.openProject(${JSON.stringify(id)})`);const other=await backend.store.load(id);other.notes='云端另有修改';await backend.store.save(id,other);
  const syncing=js(`(async()=>{const s=window.KeeperDesktopUI.currentState();s._projectId=${JSON.stringify(id)};s.notes='本机冲突版本';await window.keeperDesktop.saveProject(s._projectId,s);await window.keeperDesktop.syncNow();})()`);
- await until(()=>js('!!document.querySelector("dialog.version-dialog[open]")'));await click('dialog.version-dialog button[type=button]');await syncing;assert.equal((await backend.store.load(id)).notes,'云端另有修改');assert.equal((await js('window.keeperDesktop.localSyncStatus()')).conflicts,1);
+ await until(()=>js('!!document.querySelector("dialog.version-dialog[open]")'));await click('dialog.version-dialog [data-version-later]');await syncing;assert.equal((await backend.store.load(id)).notes,'云端另有修改');assert.equal((await js('window.keeperDesktop.localSyncStatus()')).conflicts,1);
  step='change-password';
  await click('[data-action=desktop-settings]');
  await until(()=>js('!!document.querySelector("[data-action=web-change-password]")'));

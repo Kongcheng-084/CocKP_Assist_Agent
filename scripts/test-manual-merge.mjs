@@ -13,7 +13,7 @@ const password=crypto.randomUUID();
 const config={root:path.join(root,'store'),origin:'http://localhost:4176',passwordHash:await passwordHash(password),masterKey:crypto.randomBytes(32).toString('hex')};
 const backend=await createKeeperServer(config);
 const handler=backend.server.listeners('request')[0];
-const desktopHtml=(await fs.readFile(new URL('../ui/index.html',import.meta.url),'utf8')).replace('src="desktop-bootstrap.mjs"','src="local-first-bootstrap.mjs"');
+const desktopHtml=(await fs.readFile(new URL('../ui/index.html',import.meta.url),'utf8')).replace('src="desktop-bootstrap.mjs"','src="local-first-bootstrap.mjs"').replace('</head>','<link rel="stylesheet" href="web.css"></head>');
 backend.server.removeListener('request',handler);
 backend.server.on('request',(req,res)=>{
   if(req.url==='/desktop-test'){res.setHeader('Content-Type','text/html;charset=utf-8');res.end(desktopHtml);}
@@ -33,6 +33,7 @@ const windows=[];
 async function open(desktop){
   const win=new BrowserWindow({show:false,webPreferences:{partition:crypto.randomUUID(),backgroundThrottling:false}});
   windows.push(win);
+  win.webContents.on('will-prevent-unload',event=>event.preventDefault());
   const session=win.webContents.session;
   const login=await fetch(origin+'/api/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({password})});
   assert.equal(login.status,200);
@@ -40,6 +41,7 @@ async function open(desktop){
   await win.loadURL(origin+(desktop?'/desktop-test':'/'));
   const js=s=>win.webContents.executeJavaScript(s);
   await until(()=>js('!!window.KeeperDesktopUI&&!!document.querySelector(".save-state")'),'client did not open: '+await js('document.body.innerText.slice(0,200)'));
+  js.reload=()=>win.webContents.reload();
   return js;
 }
 function action(js,name,id){
@@ -68,9 +70,10 @@ try{
   await save(browser);await until(async()=>await read(one.id)==='网页新版本','second web save');
   await edit(desktop,one.id,'桌面冲突版本');
   await until(()=>desktop('!!document.querySelector("dialog[open]")'),'desktop conflict missing');
+  const desktopStyle=await desktop('[getComputedStyle(document.querySelector("dialog")).backgroundColor,getComputedStyle(document.querySelector("dialog .button[type=submit]")).borderRadius]');
   const prompt=await desktop('document.querySelector("dialog").innerText');
   assert.ok(prompt.includes('桌面冲突版本')&&prompt.includes('网页新版本')&&prompt.includes('修改时间'));
-  await desktop('document.querySelector("dialog button[type=button]").click()');
+  await desktop('document.querySelector("[data-version-later]").click()');
   assert.equal(await read(one.id),'网页新版本');
   await action(desktop,'local-sync-now');
   await until(()=>desktop('!!document.querySelector("dialog[open]")'),'could not reopen postponed conflict');
@@ -78,14 +81,26 @@ try{
   await until(async()=>await read(one.id)==='桌面冲突版本','local choice failed');
   await edit(browser,one.id,'网页另一个版本');await save(browser);
   await until(()=>browser('!!document.querySelector("dialog[open]")'),'browser conflict missing');
-  await browser('document.querySelectorAll("dialog input")[1].click();document.querySelector("dialog form").requestSubmit()');
+  const webStyle=await browser('[getComputedStyle(document.querySelector("dialog")).backgroundColor,getComputedStyle(document.querySelector("dialog .button[type=submit]")).borderRadius]');
+  assert.deepEqual(webStyle,desktopStyle);
+  await browser('document.querySelector(".version-editor input").click();const box=document.querySelector(".version-editor textarea");box.value="手动合并两版";box.dispatchEvent(new Event("input"));document.querySelector("[data-version-later]").click()');
+  await until(()=>browser('!!document.querySelector("#web-notice")&&!document.querySelector("dialog")'),'postponed browser conflict not reported');
+  browser.reload();
+  await until(()=>browser('!!document.querySelector("[data-action=web-resume]")'),'project draft did not survive refresh');
+  await action(browser,'web-resume');
+  await until(()=>browser('!!document.querySelector("dialog[open]")'),'saved draft did not reopen the conflict');
+  assert.equal(await browser('document.querySelector(".version-editor textarea").value'),'手动合并两版');
+  await browser('document.querySelector("dialog form").requestSubmit()');
   await until(()=>browser('!window.KeeperDesktopUI.hasUnsaved()'),'unsaved after choosing server');
-  assert.equal(await browser('window.KeeperDesktopUI.currentState().facts.find(f=>f.id==='+JSON.stringify(one.id)+').text'),'桌面冲突版本');
+  assert.equal(await browser('window.KeeperDesktopUI.currentState().facts.find(f=>f.id==='+JSON.stringify(one.id)+').text'),'手动合并两版');
+  assert.equal(await read(one.id),'手动合并两版');
   const doc='a'.repeat(64),pageKey=doc+':1',page={key:pageKey,documentId:doc,page:1,text:'网页校对'};
   await browser('window.keeperDesktop.pdfGet("pages",'+JSON.stringify(pageKey)+')');
   await browser('window.keeperDesktop.pdfPut("pages",'+JSON.stringify(page)+')');
   assert.equal(await backend.store.pdfGet('pages',pageKey,initial._pdfScope||project),null);
   await backend.store.pdfPut('pages',{...page,text:'其他设备校对',_modifiedAt:new Date().toISOString()},initial._pdfScope||project);
+  browser.reload();
+  await until(()=>browser('!!document.querySelector(".manual-save")&&!document.querySelector(".manual-save").disabled'),'buffered PDF page did not survive refresh');
   await save(browser);
   await until(()=>browser('!!document.querySelector("dialog[open]")'),'PDF conflict missing');
   await browser('document.querySelectorAll("dialog input")[0].click();document.querySelector("dialog form").requestSubmit()');

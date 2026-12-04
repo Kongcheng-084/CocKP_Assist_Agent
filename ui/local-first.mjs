@@ -1,4 +1,4 @@
-import {saveMerged,replay} from './project-merge.mjs';
+import {saveMerged,saveMergedPage,replay} from './project-merge.mjs';
 import {chooseVersions} from './version-dialog.mjs';
 import {LocalDB} from './local-db.mjs';
 import {mapAssets} from './map-core.mjs';
@@ -25,7 +25,7 @@ export function localFirst(base,{authorize,request,activate,download,pick,db=new
   async function status(){
     const [project,pending,conflicts]=await Promise.all([db.get('project:'+active),db.keys('pending'),db.keys('conflicting')]);
     const related=keys=>keys.filter(key=>belongsTo(project?.state,key)).length;
-    return {pending:pending.length,conflicts:conflicts.length,projectPending:related(pending),projectConflicts:related(conflicts),online,loginRequired,running,error:lastError,remoteNew,checkedAt};
+    return {pending:pending.length,conflicts:conflicts.length,projectPending:related(pending),projectConflicts:related(conflicts),deferred:project?.deferred||0,online,loginRequired,running,error:lastError,remoteNew,checkedAt};
   }
   async function projectPending(id){
     const project=await db.get('project:'+id);
@@ -87,33 +87,39 @@ export function localFirst(base,{authorize,request,activate,download,pick,db=new
             if(item.kind==='image')await remote('mapAssetPut',item.projectId,new Uint8Array(item.bytes));
             else if(item.kind==='document')await remote('pdfPut','documents',{...item.meta,bytes:new Uint8Array(item.bytes)});
             else if(item.kind==='page'){
-              let r=await (await request('/api/rpc/pdfGet',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(['pages',item.value.key,item.scope])})).json();
-              if(r.result.value&&item.revision!==r.result.revision&&JSON.stringify(r.result.value)!==JSON.stringify(item.value)){
-                const key='page:'+item.value.page;
-                const choices=belongsTo((await db.get('project:'+active))?.state,item.key)&&await chooseVersions([{key,mine:item.value,cloud:r.result.value}],{},{});
-                if(!choices)throw Object.assign(Error('PDF 校对等待选择冲突版本。'),{code:'MERGE_PENDING'});
-                if(choices.get(key)==='cloud'){
-                  const saved=await db.mutate(item.key,current=>({...current,value:current.seq===item.seq?r.result.value:current.value,dirty:current.seq!==item.seq,revision:r.result.revision,conflict:false,error:''}));
-                  if(!saved.dirty)window.KeeperPdfWorkspace?.acceptSavedPage?.(r.result.value);
-                  continue;
-                }
-              }
-              if(JSON.stringify(r.result.value)!==JSON.stringify(item.value)){
-                const out=await(await request('/api/rpc/pdfPut',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(['pages',item.value,item.scope,r.result.revision])})).json();await commit(item,{revision:out.result.revision});continue;
-              }
-              await commit(item,{revision:r.result.revision});continue;
+              const result=await saveMergedPage({
+                value:item.value,base:item.base,revision:item.revision,
+                read:()=>rpc('pdfGet','pages',item.value.key,item.scope),
+                write:(value,revision)=>rpc('pdfPut','pages',value,item.scope,revision),
+                choose:async conflicts=>belongsTo((await db.get('project:'+active))?.state,item.key)?
+                  chooseVersions(conflicts,{},{},active):null
+              });
+              if(result.deferred)throw Object.assign(Error('PDF 校对等待选择冲突版本。'),{code:'MERGE_PENDING'});
+              const saved=await db.mutate(item.key,current=>{
+                const dirty=current.seq!==item.seq;
+                const same=JSON.stringify(result.value)===JSON.stringify(item.value);
+                if(dirty&&!same)return {...current,dirty,conflict:false};
+                return {...current,value:dirty?current.value:result.value,base:dirty?result.value:undefined,
+                  dirty,revision:result.revision,conflict:false,error:''};
+              });
+              if(!saved.dirty&&JSON.stringify(result.value)!==JSON.stringify(item.value))
+                window.KeeperPdfWorkspace?.acceptSavedPage?.(result.value);
+              continue;
             }else if(item.kind==='project'){
-              if((await db.keys('pending')).some(key=>key!==item.key&&belongsTo(item.state,key)))continue;
+              const holdRelated=(await db.keys('pending')).some(key=>key!==item.key&&belongsTo(item.state,key));
               const id=item.state._projectId;
               const result=await saveMerged({
-                base:item.base,state:item.state,revision:item.revision,
+                base:item.base,state:item.state,revision:item.revision,compareFirst:item.compareFirst,holdRelated,
                 read:()=>remote('openProject',id),write:(state,rev)=>rpc('saveProject',id,state,rev),
                 choose:(...args)=>active===id?chooseVersions(...args):null
               });
               await db.mutate(item.key,current=>{
-                const dirty=current.seq!==item.seq;
-                return {...current,state:dirty?replay(item.state,current.state,result.state):result.state,
-                  base:dirty?result.state:undefined,revision:result.revision,dirty,conflict:false,error:''};
+                const edited=current.seq!==item.seq;
+                const dirty=edited||!!result.deferred;
+                return {...current,state:edited?replay(item.state,current.state,result.state):result.state,
+                  base:result.deferred?result.base:edited?result.state:undefined,
+                  revision:result.revision,compareFirst:!!result.deferred,dirty,conflict:!!result.deferred,
+                  deferred:result.deferred||0,error:result.deferred?'剩余修改已保留，等待核对。':''};
               });
               window.dispatchEvent(new CustomEvent('keeper-merged',{detail:{sent:item.state,saved:result.state}}));
               continue;
@@ -168,7 +174,7 @@ export function localFirst(base,{authorize,request,activate,download,pick,db=new
   D.pdfPut=async(kind,value)=>{
     if(adopting)throw Error('正在采用云端版本，请稍后保存校对结果。');
     if(kind==='documents'){const {bytes,...meta}=value;await db.mutate('document:'+value.id,old=>({meta,bytes:clone(bytes),dirty:true,kind:'document',seq:(old?.seq||0)+1}));}
-    else{const scope=await getScope();await db.mutate('page:'+scope+':'+value.key,old=>({...old,scope,value:{...clone(value),_modifiedAt:new Date().toISOString()},kind:'page',dirty:true,seq:(old?.seq||0)+1}));}
+    else{const scope=await getScope();await db.mutate('page:'+scope+':'+value.key,old=>({...old,scope,base:old?.dirty?old.base:old?.value,value:{...clone(value),_modifiedAt:new Date().toISOString()},kind:'page',dirty:true,seq:(old?.seq||0)+1}));}
     event();schedule();return true;
   };
   D.mapAssetGet=async(id,asset)=>{const key='image:'+id+':'+asset,local=await db.get(key);if(local)return new Uint8Array(local.bytes);const bytes=await(await request('/api/map/'+id+'/'+asset)).arrayBuffer();await db.put(key,{bytes,dirty:false,kind:'image',seq:1,projectId:id});return new Uint8Array(bytes);};

@@ -1,11 +1,12 @@
 import {replay,stamp} from './project-merge.mjs';
+import {conflictRecords,downloadConflict} from './version-dialog.mjs';
 import {PROVIDERS} from './providers.mjs';
 const D=window.keeperDesktop;
 const isWeb=D.mode==='server';
 const localFirst=D.localFirst===true;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const manual=isWeb&&!localFirst;
-let previous,manualBusy=false;
+let previous,manualBusy=false,deferredCount=0,pageConflictCount=0;
 function hasDraft(){return !!(pendingSnapshot||failedSnapshot||D.hasPendingAssets?.());}
 function adopt(sent,saved){
   if(!H||H.getState()._projectId!==sent._projectId||JSON.stringify(sent)===JSON.stringify(saved))return;
@@ -22,9 +23,9 @@ let H,timer,pendingSnapshot,failedSnapshot,queue=Promise.resolve(),lastError=nul
 function paint(){const el=document.querySelector('.save-state');if(el&&manual){
     const button=el.querySelector('button')||document.createElement('button');
     if(!button.isConnected){button.type='button';button.dataset.action='manual-save';button.className='manual-save';el.replaceChildren(button);}
-    button.textContent=manualBusy?'保存中…':'保存';button.disabled=manualBusy||!hasDraft();
+    button.textContent=manualBusy?'保存中…':deferredCount||pageConflictCount?'处理冲突':'保存';button.disabled=manualBusy||!hasDraft();
     let status=el.querySelector('small');if(!status){status=document.createElement('small');status.setAttribute('role','status');el.prepend(status);}
-    status.textContent=saveStatus==='error'?'保存未完成':hasDraft()?'未保存':'已保存';
+    status.textContent=deferredCount||pageConflictCount?(deferredCount+pageConflictCount)+' 项待处理':saveStatus==='error'?'保存未完成':hasDraft()?'未保存':'已保存';
   }else if(el){el.textContent=saveStatus==='saved'?(localFirst?'已保存本机':isWeb?'已同步':'已保存到本机'):saveStatus==='error'?'保存失败 · 请检查':'正在保存…';el.classList.toggle('save-error',saveStatus==='error');}if(isWeb&&!document.querySelector('.mobile-menu')){document.querySelector('.topbar')?.insertAdjacentHTML('afterbegin','<button class="icon-button mobile-menu" data-action="web-menu" aria-label="打开导航" aria-expanded="false">☰</button>');document.querySelector('.app-shell')?.insertAdjacentHTML('afterbegin','<button class="mobile-nav-veil" data-action="web-nav-close" aria-label="关闭导航"></button>');}if(localFirst)paintSync();}
 async function paintSync(){
   const s=await D.localSyncStatus();
@@ -35,7 +36,7 @@ async function paintSync(){
     saved.insertAdjacentHTML('afterend','<button class="cloud-sync-state ghost small" data-action="local-sync" type="button"></button>');
     el=document.querySelector('.cloud-sync-state');
   }
-  el.textContent=s.loginRequired?'云端需登录':s.projectConflicts?'当前模组同步冲突':s.running?'云端同步中…':
+  el.textContent=s.loginRequired?'云端需登录':s.projectConflicts?(s.deferred||s.projectConflicts)+' 项待处理':s.running?'云端同步中…':
     s.online===false?'离线 · 使用本机资料':s.remoteNew?'当前模组有云端更新':s.projectPending?'待同步 '+s.projectPending+' 项':
     s.checkedAt?'当前模组已同步':'正在检查云端';
   el.title=s.error||'查看云端同步状态';
@@ -43,7 +44,13 @@ async function paintSync(){
 if(localFirst)D.onSyncChanged(()=>paintSync().catch(()=>{}));
 function webNotice(message,buttons){if(!isWeb)return;let el=document.getElementById('web-notice');if(!el){el=document.createElement('aside');el.id='web-notice';el.setAttribute('role','status');document.body.append(el);}el.innerHTML='<p>'+esc(message)+'</p><div>'+buttons+'</div>';}
 function clearNotice(){document.getElementById('web-notice')?.remove();}
-function enqueue(snapshot=pendingSnapshot){clearTimeout(timer);if(!snapshot)return queue;if(pendingSnapshot===snapshot)pendingSnapshot=null;unsaved++;queue=queue.catch(()=>{}).then(async()=>{try{const result=await D.saveProject(snapshot._projectId,snapshot);if(result?.state)adopt(snapshot,result.state);lastError=null;failedSnapshot=null;saveStatus=pendingSnapshot||unsaved>1?'saving':'saved';if(isWeb)clearNotice();}catch(e){lastError=e;failedSnapshot=snapshot;saveStatus='error';if(isWeb)webNotice(e.message,(e.code==='CONFLICT'?H.btn('web-recover','恢复为副本'):H.btn('web-retry','重试同步'))+H.btn('web-export-draft','下载未同步修改')+H.btn('web-reload','重新载入'));}finally{unsaved--;paint();}});return queue;}
+function enqueue(snapshot=pendingSnapshot,options){clearTimeout(timer);if(!snapshot)return queue;if(pendingSnapshot===snapshot)pendingSnapshot=null;unsaved++;queue=queue.catch(()=>{}).then(async()=>{try{const result=await D.saveProject(snapshot._projectId,snapshot,options);if(result?.state)adopt(snapshot,result.state);lastError=null;
+      if(result?.deferred){
+        deferredCount=result.deferred;failedSnapshot=result.state;saveStatus='pending';
+        webNotice(result.partial?'可合并的修改已同步，剩余内容保存在这台设备。':'剩余修改保存在这台设备。',H.btn('web-retry','继续处理')+H.btn('web-export-draft','下载草稿'));
+      }else{
+        deferredCount=0;failedSnapshot=null;saveStatus=pendingSnapshot||unsaved>1?'saving':'saved';if(isWeb)clearNotice();
+      }}catch(e){lastError=e;failedSnapshot=snapshot;saveStatus='error';if(isWeb)webNotice(e.message,(e.code==='CONFLICT'?H.btn('web-recover','恢复为副本'):H.btn('web-retry','重试同步'))+H.btn('web-export-draft','下载未同步修改')+H.btn('web-reload','重新载入'));}finally{unsaved--;paint();}});return queue;}
 async function flush(){
   if(manual&&(manualBusy||pendingSnapshot||failedSnapshot||D.hasPendingAssets?.()&&!D.inPdfDraft?.()))throw Error('当前有未保存的修改，请先点右上角「保存」。');
   await enqueue();await queue;if(lastError)throw lastError;}
@@ -58,14 +65,14 @@ async function manualSave(){
   if(snapshot===pendingSnapshot)pendingSnapshot=null;
   manualBusy=true;paint();
   try{
-    await D.saveAssets();
-    if(snapshot)await enqueue(snapshot);await queue;if(lastError)throw lastError;
-    saveStatus='saved';
+    pageConflictCount=await D.saveAssets();
+    if(snapshot)await enqueue(snapshot,{holdRelated:pageConflictCount>0});await queue;if(lastError)throw lastError;
+    saveStatus=deferredCount||pageConflictCount?'pending':'saved';
   }catch(error){if(!pendingSnapshot&&snapshot)failedSnapshot=snapshot;saveStatus='error';H.toast(error.message);}
   finally{manualBusy=false;paint();}
 }
 function retrySave(){if(manual)return manualSave();if(!pendingSnapshot&&failedSnapshot)pendingSnapshot=failedSnapshot;return flush();}
-async function showRecovery(){if(!isWeb)return;try{const drafts=await D.recovery();if(drafts.length)webNotice('此设备有未同步修改。可以恢复为独立副本，或继续查看服务器版本。',H.btn('web-recover','恢复为副本')+H.btn('web-discard','丢弃本机草稿'));}catch(e){webNotice(e.message,H.btn('web-export-draft','下载当前修改'));}}
+async function showRecovery(){if(!isWeb)return;try{const drafts=await D.recovery();if(drafts.length)webNotice('此设备有未同步修改。可以继续处理，也可以恢复为独立副本。',H.btn('web-resume','继续处理')+H.btn('web-recover','恢复为副本')+H.btn('web-discard','丢弃本机草稿'));}catch(e){webNotice(e.message,H.btn('web-export-draft','下载当前修改'));}}
 async function switchTo(id){await flush();await D.openProject(id);location.reload();}
 function libraryCard(p,current,showArchived){
   const attrs=`data-id="${esc(p.id)}"`;
@@ -95,7 +102,7 @@ async function library(showArchived=false){
   const cards=projects.filter(p=>!!p.archived===showArchived).map(p=>libraryCard(p,p.id===active,showArchived));
   H.modal('模组书库',`<div class="desktop-library-tools">${H.btn('desktop-new','导入模组','')}${H.btn(localFirst?'local-restore-options':'desktop-restore','恢复备份')}${H.btn('desktop-settings','应用设置','ghost')}</div>
     <div class="desktop-library">${cards.join('')||'<p class="muted">这里暂时没有项目。</p>'}</div>
-    <div class="desktop-library-tools">${H.btn(showArchived?'desktop-library':'desktop-archived',showArchived?'返回书库':'查看归档','ghost')}${H.btn('edit-history','修改记录','ghost')}${H.btn('desktop-history',localFirst?'云端历史':'当前项目历史','ghost')}${localFirst?H.btn('local-history','本机历史','ghost')+H.btn('local-backup','本机备份','ghost')+H.btn('desktop-backup','云端备份','ghost'):H.btn('desktop-backup','备份当前项目','ghost')}</div>`,H.btn('close','返回项目'),true);
+    <div class="desktop-library-tools">${H.btn(showArchived?'desktop-library':'desktop-archived',showArchived?'返回书库':'查看归档','ghost')}${H.btn('edit-history','修改记录','ghost')}${isWeb?H.btn('conflict-history','冲突记录','ghost'):''}${H.btn('desktop-history',localFirst?'云端历史':'当前项目历史','ghost')}${localFirst?H.btn('local-history','本机历史','ghost')+H.btn('local-backup','本机备份','ghost')+H.btn('desktop-backup','云端备份','ghost'):H.btn('desktop-backup','备份当前项目','ghost')}</div>`,H.btn('close','返回项目'),true);
 }
 let settingsProvider='openai',modelDrafts={},proxyDraft=null;
 function selection(){return {provider:document.getElementById('desktop-provider').value,model:document.getElementById('desktop-model').value.trim(),proxy:document.getElementById('desktop-proxy')?.value.trim()||''};}
@@ -145,6 +152,29 @@ function passwordDialog(){
   });
 }
 const actions={
+ 'conflict-history':async()=>{
+   const records=await conflictRecords(H.getState()._projectId);
+   const rows=records.map(row=>'<article class="desktop-history"><div><p>'+esc(new Date(row.at).toLocaleString('zh-CN'))+
+     '</p><p>'+esc(row.items.map(item=>item.title).join('、'))+'</p></div>'+
+     '<div class="button-group">'+H.btn('view-conflict','查看两版','secondary small','data-id="'+esc(row.id)+'"')+
+     H.btn('download-conflict','下载','ghost small','data-id="'+esc(row.id)+'"')+'</div></article>');
+   H.modal('冲突记录','<p>这里保留了这台设备处理过的冲突和当时的两份内容。</p>'+
+     (rows.join('')||'<p>这个项目还没有冲突记录。</p>'),H.btn('close','关闭'),true);
+ },
+ 'view-conflict':async id=>{
+   const record=(await conflictRecords(H.getState()._projectId)).find(row=>row.id===id);
+   if(!record)return;
+   const preview=value=>esc(value===undefined?'已删除':typeof value==='string'?value:JSON.stringify(value,null,2));
+   const content=record.items.map(item=>'<section class="conflict-history-item"><h3>'+esc(item.title)+'</h3>'+
+     '<div><strong>这台设备</strong><pre>'+preview(item.mine)+'</pre></div>'+
+     '<div><strong>服务器</strong><pre>'+preview(item.cloud)+'</pre></div></section>').join('');
+   H.modal('冲突原稿',content,H.btn('conflict-history','返回记录','ghost')+
+     H.btn('download-conflict','下载两版','secondary','data-id="'+esc(id)+'"'),true);
+ },
+ 'download-conflict':async id=>{
+   const record=(await conflictRecords(H.getState()._projectId)).find(row=>row.id===id);
+   if(record)downloadConflict(record);
+ },
  'edit-history':()=>{
    const s=H.getState(),names=new Map([...(s.facts||[]),...(s.descriptions||[])].map(c=>[c.id,c.title]));
    const labels={notes:'KP 手记',title:'项目名称',maps:'地图',blocks:'原文',players:'调查员人数',duration:'时长',wallOrders:'卡片排列',pack:'玩家材料',packs:'各组玩家材料'};
@@ -172,6 +202,12 @@ const actions={
  'web-change-password':passwordDialog,
  'web-retry':retrySave,'web-export-draft':()=>D.exportDraft(),
  'web-reload':()=>{if((pendingSnapshot||failedSnapshot||unsaved)&&!confirm('当前修改尚未同步。请先下载未同步修改；仍要重新载入吗？'))return;location.reload();},
+ 'web-resume':async()=>{
+   const draft=await D.resumeRecovery();
+   pendingSnapshot=structuredClone(draft.state);previous=structuredClone(draft.state);
+   deferredCount=draft.deferred||0;
+   H.replaceState(structuredClone(draft.state));await manualSave();
+ },
  'web-recover':async()=>{if(!manual)await enqueue();await D.openRecovery();},
  'web-discard':async()=>{if(!confirm('丢弃此设备上未同步的草稿？服务器资料不会变化。'))return;await D.discardRecovery();clearNotice();},
  'desktop-library':()=>library(),'desktop-archived':()=>library(true),'desktop-open':switchTo,
