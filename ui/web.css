@@ -56,3 +56,5 @@ dialog.version-dialog{width:min(900px,94vw);max-width:none;max-height:86vh;paddi
 .conflict-history-item h3{grid-column:1 / -1}
 .conflict-history-item pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto;font:inherit}
 @media(max-width:600px){.conflict-history-item{grid-template-columns:1fr}}
+.web-tutorial-frame{position:fixed;inset:0;z-index:500;width:100%;height:100%;border:0;background:#f8f4ee}
+.web-tutorial-frame[hidden]{display:none}

@@ -28,12 +28,22 @@ test('self-hosted server: auth, persistence, conflicts, files, jobs and restart'
     assert.match(await(await fetch(base+'/')).text(),/登录密码/);
     assert.equal((await fetch(base+'/api/rpc/projects',{method:'POST'})).status,401);
     assert.equal((await fetch(base+'/lightless-data.js')).status,401);
+    assert.equal((await fetch(base+'/tutorial')).status,401);
     assert.equal((await fetch(base+'/api/login',{method:'POST',headers:{Origin:'https://other.example','Content-Type':'application/json'},body:'{}'})).status,403);
     a=await client();b=await client();
     assert.equal((await a.request('/api/rpc/projects',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':'bad'},body:'[]'})).status,403);
     assert.equal((await a.request('/.env')).status,404);
     assert.equal((await a.request('/%2e%2e%5cserver%5capp.mjs')).status,404);
     assert.match(await(await a.request('/')).text(),/web-bootstrap.mjs/);
+    const tutorial=await a.request('/tutorial');
+    assert.equal(tutorial.headers.get('x-frame-options'),'SAMEORIGIN');
+    assert.match(tutorial.headers.get('content-security-policy'),/frame-ancestors 'self'/);
+    assert.match(tutorial.headers.get('content-security-policy'),/connect-src 'none'/);
+    const guide=await tutorial.text();
+    assert.match(guide,/data-keeper-tutorial/);
+    assert.match(guide,/tutorial-bootstrap\.mjs/);
+    assert.doesNotMatch(guide,/web-bootstrap\.mjs|lightless-data\.js/);
+    assert.equal((await a.request('/')).headers.get('x-frame-options'),'DENY');
     assert.throws(()=>validateConfig({...config,origin:'http://public.example'}),/HTTPS/);
   });
   await t.test('two devices cannot overwrite each other; data survives opening another project',async()=>{

@@ -2,18 +2,13 @@ import { WebContentsView, dialog, session } from 'electron';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { serveUi } from './local-content.mjs';
+import { tutorialPage } from '../lib/tutorial-page.mjs';
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../ui');
 const origin = 'http://keeper-practice.localhost';
 export const tutorialStart = 'keeper-tutorial://start';
 const tutorials = new WeakMap();
 let practiceSession;
-
-function tutorialPage(html) {
-  return html.replace(/^\s*<script defer src="lightless-data\.js"><\/script>/m, '')
-    .replace('src="desktop-bootstrap.mjs"','src="tutorial-bootstrap.mjs"')
-    .replace('</head>','<link rel="stylesheet" href="tutorial-guide.css"></head>');
-}
 
 function isolatedSession() {
   if (practiceSession) return practiceSession;

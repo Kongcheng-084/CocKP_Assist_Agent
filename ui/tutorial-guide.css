@@ -15,3 +15,4 @@
 #kp-tutorial-guide button:hover{background:#efddce}
 #kp-tutorial-guide button:focus-visible{outline:2px solid var(--walk-deep);outline-offset:2px}
 .walk-dock{position:fixed;z-index:312;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:3px 5px 3px 10px;background:#f5e4d6;border:1px solid #d7b79e;border-radius:8px;color:#71513c;box-shadow:0 6px 15px #5c3f241c;pointer-events:auto;font-size:11px;white-space:nowrap}
+@media(max-width:560px){.topbar [data-action="settings"]{display:inline-grid}.walk-tip{width:min(242px,calc(100vw - 26px))}.walk-dock{bottom:max(9px,env(safe-area-inset-bottom));left:9px;transform:none}.walk-dock span{display:none}}

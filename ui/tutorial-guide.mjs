@@ -133,7 +133,10 @@ export function startGuide({finished}) {
   resume.addEventListener('click',showGuide);
   window.addEventListener('keeper-tutorial-resume',showGuide);
   root.querySelector('#walk-restart').addEventListener('click',()=>location.reload());
-  root.querySelector('#walk-exit').addEventListener('click',()=>window.open('keeper-tutorial://exit'));
+  root.querySelector('#walk-exit').addEventListener('click',()=>{
+    if(window.parent!==window)window.parent.postMessage('keeper:tutorial-exit',location.origin);
+    else window.open('keeper-tutorial://exit');
+  });
   document.addEventListener('click',event=>{
     if(!active||index>=lessons.length)return;
     const target=targetAt(index,review);

@@ -8,6 +8,7 @@ import {Store,projectId,documentId,projectValid} from '../desktop/store.mjs';
 import {ExtractionJobs} from '../desktop/extraction-jobs.mjs';
 import {extractRequest} from '../lib/keeper-api.mjs';
 import {expandDescription} from '../lib/description-api.mjs';
+import {tutorialPage} from '../lib/tutorial-page.mjs';
 import {providerInfo,modelFor,providerError} from '../ui/providers.mjs';
 import {Auth,KeyVault,fail,validateConfig} from './security.mjs';
 
@@ -144,6 +145,14 @@ export async function createKeeperServer(config,{fetchImpl=fetch,prepareJob}={})
         throw fail(404,'没有这个接口。');
       }
       if(!['GET','HEAD'].includes(req.method))throw fail(405,'请求方式不支持。');
+      if(pathname==='/tutorial'){
+        const html=tutorialPage(await fs.readFile(path.join(base,'ui','index.html'),'utf8'));
+        res.setHeader('X-Frame-Options','SAMEORIGIN');
+        res.setHeader('Content-Security-Policy',csp.replace("frame-ancestors 'none'","frame-ancestors 'self'").replace("connect-src 'self' blob:","connect-src 'none'").replace("form-action 'self'","form-action 'none'"));
+        res.setHeader('Content-Type','text/html; charset=utf-8');
+        res.setHeader('Content-Length',Buffer.byteLength(html));
+        return res.end(req.method==='HEAD'?undefined:html);
+      }
       const folder=path.join(base,'ui'),relative=pathname==='/'||pathname==='/login'?'/index.html':pathname;
       if(relative.split(/[\\/]/).some(s=>s.startsWith('.'))||relative.includes('\\'))throw fail(404,'未找到文件。');
       const file=path.resolve(folder,'.'+relative);if(!file.startsWith(folder+path.sep))throw fail(404,'未找到文件。');
