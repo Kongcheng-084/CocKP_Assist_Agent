@@ -1,9 +1,18 @@
+const connectionLessons = [
+  ['.sidebar [data-action="desktop-settings"]','添加 API 密钥','打开左下角「应用设置」，连接用来提取事实的 AI。这里以 DeepSeek 为例。'],
+  ['#desktop-provider','选择 DeepSeek','打开「AI 服务商」下拉框，选择 DeepSeek。',null,{event:'change'}],
+  ['[data-provider="deepseek"] [data-action="tutorial-fill-key"]','填入 DeepSeek 密钥','正式使用时，把从 DeepSeek 开放平台复制的 API 密钥粘贴到密码框。这里点击「填入示例密钥」练习。'],
+  ['[data-provider="deepseek"] [data-action="desktop-save-key"]','安全保存密钥','保存后再测试连接。练习里的示例值只在这个窗口生效。',null,{ready:()=>!!document.getElementById('desktop-key')?.value}],
+  ['[data-action="desktop-test"]','保存并测试','保存当前服务商和模型设置，再检查密钥能否连接。练习会显示模拟结果。',null,{ready:state=>state.saved}],
+  ['#overlay .modal:has(#desktop-provider) .modal-actions [data-action="close"]','模拟连接成功','看到成功提示后关闭设置，再发出第一组事实提取。',null,{ready:state=>state.tested}]
+];
 const lessons = [
   ['[data-action="desktop-library"]','模组书库','在这里找已导入的模组，也可以导入新文件。点击打开书库。'],
   ['#overlay [data-action="desktop-new"]','导入模组','从书库添加 PDF、TXT 或 Markdown 文件。点击看看导入窗口。',
     ['#overlay .modal:has(#import-title) .modal-actions [data-action="close"]','返回练习模组','正式导入时可以选择文件或粘贴正文。练习已载入《雨夜车站》，点击「取消」继续。']],
   ['.topbar [data-action="settings"]','模组设置','右上角这个按钮管理当前模组。点开可以查看或修改模组名称、调查员人数和预计时长。',
     ['#overlay .modal:has(#project-title) .modal-head [data-action="close"]','查看模组设置','这些设置只属于当前模组。看完可以关闭，或在练习里改动后点「保存设置」。']],
+  ...connectionLessons,
   ['.ai-tools [data-action="ai-open"]','提取事实','让 AI 根据当前模组的原文整理候选卡片。点击后先选择资料范围。'],
   ['[data-action="ai-preview"]','检查本次输入','看清会交给 AI 的原文和处理范围，再决定是否启动。演示使用模拟 AI。'],
   ['[data-action="ai-run"]','开始后台提取','由你点这里启动。任务交给后台后，可以继续浏览模组。'],
@@ -14,6 +23,12 @@ const lessons = [
   ['.wall-clue .evidence-title','展开线索','点击标题展开卡片，查看内容、出处和确认按钮。'],
   ['.wall-clue .is-open [data-action="source"]','打开出处','跳到这张卡所引用的原文，对照时间和触发条件。']
 ];
+const connectionStart=lessons.indexOf(connectionLessons[0]);
+const totalLessons=lessons.length-connectionLessons.length+1;
+function stepLabel(index) {
+  const nested=Math.min(connectionLessons.length-1,Math.max(0,index-connectionStart));
+  return `第 ${index+1-nested} 步 / 共 ${totalLessons} 步`;
+}
 const bounds = (min, x, max) => Math.max(min, Math.min(x, max));
 
 export function locate(target, card, viewport) {
@@ -44,7 +59,7 @@ function visible(selector) {
   });
 }
 
-export function startGuide({finished}) {
+export function startGuide({finished,connection}) {
   const root=document.createElement('div');
   root.id='kp-tutorial-guide';
   root.innerHTML=`<div class="walk-frame" aria-hidden="true" hidden></div>
@@ -69,6 +84,7 @@ export function startGuide({finished}) {
     const lesson=lessons[position];
     const selector=inside?lesson?.[3]?.[0]:lesson?.[0];
     if(!selector||selector==='[data-action="ai-result"]'&&!finished())return;
+    if(lesson[4]?.ready&&!lesson[4].ready(connection()))return;
     return visible(selector);
   }
 
@@ -95,6 +111,10 @@ export function startGuide({finished}) {
         index=next;
       }
     }
+    if(index>connectionStart&&index<connectionStart+connectionLessons.length&&!document.getElementById('desktop-provider')) {
+      index=connectionStart;
+      waiting='';
+    }
     const target=targetAt(index,review);
     if(index===lessons.length||!target||waiting) {
       frame.hidden=true;
@@ -103,14 +123,14 @@ export function startGuide({finished}) {
       if(index===lessons.length) {
         content('done','已查看原文','你已走完一轮提取与核对。可以从头重玩，或退出教程回到自己的模组。','练习完成');
       } else {
-        content('wait-'+index,waiting?'操作处理中':'找回当前步骤',waiting?'正在等待当前操作完成。':'请回到当前步骤所在的页面，或点击「从头重玩」。',`第 ${index+1} 步 / 共 ${lessons.length} 步`);
+        content('wait-'+index,waiting?'操作处理中':'找回当前步骤',waiting?'正在等待当前操作完成。':'请回到当前步骤所在的页面，或点击「从头重玩」。',stepLabel(index));
       }
       Object.assign(tip.style,{left:'16px',top:'auto',bottom:'67px'});
       previousTarget=undefined;
       return;
     }
     const [,heading,copy]=review?lessons[index][3]:lessons[index];
-    content(`${index}/${review}`,heading,copy,`第 ${index+1} 步 / 共 ${lessons.length} 步`);
+    content(`${index}/${review}`,heading,copy,stepLabel(index));
     if(previousTarget!==target) {
       previousTarget=target;
       const rect=target.getBoundingClientRect();
@@ -140,7 +160,7 @@ export function startGuide({finished}) {
   document.addEventListener('click',event=>{
     if(!active||index>=lessons.length)return;
     const target=targetAt(index,review);
-    if(target?.contains(event.target)) {
+    if(!lessons[index][4]?.event&&target?.contains(event.target)) {
       keyboard=event.detail===0;
       waiting=!review&&lessons[index][3]?'review':'next';
       queue();
@@ -150,6 +170,12 @@ export function startGuide({finished}) {
       waiting='';
       review=false;
       index=Math.max(0,index-1);
+      queue();
+    }
+  },true);
+  document.addEventListener('change',event=>{
+    if(active&&lessons[index]?.[4]?.event==='change'&&event.target===targetAt(index)&&event.target.value==='deepseek') {
+      waiting='next';
       queue();
     }
   },true);

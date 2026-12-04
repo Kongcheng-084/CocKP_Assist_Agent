@@ -110,8 +110,8 @@ async function appSettings(selectedProvider){const s=await D.settings(selectedPr
  H.modal('应用设置',`<div class="desktop-settings-status"><span>KP 备团台 ${esc(s.version)}</span><span>${esc(s.providerName)} · ${s.configured?(isWeb?'已保存服务器密钥':'已保存本机密钥'):'尚未配置密钥'}</span></div>
  <div class="form-row"><label for="desktop-provider">AI 服务商</label><select id="desktop-provider">${Object.values(PROVIDERS).map(p=>'<option value="'+p.id+'" '+(p.id===s.provider?'selected':'')+'>'+p.name+'</option>').join('')}</select></div>
  <p class="desktop-help">当前使用：${esc(PROVIDERS[s.activeProvider]?.name||s.activeProvider)}。保存连接设置后切换；各服务商的密钥与模型独立保留。</p>
- <div class="form-row"><label for="desktop-key">${esc(s.providerName)} API 密钥</label><input id="desktop-key" type="password" autocomplete="off" placeholder="只在需要新增或替换时填写" spellcheck="false"></div>
- <div class="button-group">${H.btn('desktop-save-key','安全保存 '+esc(s.providerName)+' 密钥')}${isWeb?'':H.btn('desktop-import-key','从本机配置文件导入','ghost')}</div>
+ <div class="form-row"><label for="desktop-key">${esc(s.providerName)} API 密钥</label><input id="desktop-key" type="password" autocomplete="off" placeholder="${D.practice?'请使用教程提供的示例密钥':'只在需要新增或替换时填写'}" spellcheck="false" ${D.practice?'readonly':''}></div>
+ <div class="button-group" data-provider="${esc(s.provider)}">${D.practice?H.btn('tutorial-fill-key','填入示例密钥','ghost'):''}${H.btn('desktop-save-key','安全保存 '+esc(s.providerName)+' 密钥')}${isWeb||D.practice?'':H.btn('desktop-import-key','从本机配置文件导入','ghost')}</div>
  <div class="form-row"><label for="desktop-model">模型</label><input id="desktop-model" value="${esc(model)}" maxlength="100" list="desktop-model-options"><datalist id="desktop-model-options">${s.provider==='deepseek'?'<option value="deepseek-flash"></option><option value="deepseek-v4-pro"></option>':'<option value="gpt-4.1-mini"></option>'}</datalist></div>
  ${isWeb?'':'<div class="form-row"><label for="desktop-proxy">本机 HTTP 代理（可选）</label><input id="desktop-proxy" value="'+esc(proxy)+'" placeholder="留空使用系统代理，或 http://127.0.0.1:端口"></div>'}
  <div class="button-group">${H.btn('desktop-save-settings','保存连接设置')}${H.btn('desktop-test','保存并测试','ghost')}</div><p id="desktop-test-result" class="desktop-help" role="status"></p>
@@ -214,6 +214,7 @@ const actions={
  'desktop-new':()=>H.actions.import(),
  'desktop-archive':async id=>{await D.archiveProject(id,true);await library();},'desktop-unarchive':async id=>{await D.archiveProject(id,false);await library(true);},
  'desktop-settings':appSettings,
+ 'tutorial-fill-key':()=>{if(D.practice)document.getElementById('desktop-key').value=D.exampleKey;},
  'desktop-save-key':async()=>{const field=document.getElementById('desktop-key');await D.setKey(settingsProvider,field.value);field.value='';H.toast('密钥已安全保存。');await appSettings(settingsProvider);},
  'desktop-import-key':async()=>{const result=await D.importKey(settingsProvider);if(!result.canceled){H.toast('密钥已从本机文件导入并加密保存。');await appSettings(settingsProvider);}},
  'desktop-save-settings':async()=>{const saved=await D.saveSettings(selection());H.toast(saved.providerName+' 连接设置已保存。');await appSettings(saved.provider);},

@@ -1,5 +1,6 @@
 import { validateResult } from './ai-core.mjs';
 import { startGuide } from './tutorial-guide.mjs';
+import { modelFor, providerInfo } from './providers.mjs';
 
 const C = window.KeeperCore;
 const place = '候车室和售票台相邻，候车室的东侧是一扇木门。';
@@ -9,6 +10,16 @@ const tasks = new Map();
 const pdf = new Map();
 const listeners = new Set();
 let current;
+const exampleKey = 'sk-tutorial-example';
+const savedKeys = new Set();
+const models = {};
+let activeProvider = 'openai', tested = false;
+
+function settings(id=activeProvider) {
+  const provider=providerInfo(id);
+  return {provider:id,activeProvider,providerName:provider.name,model:modelFor({models},id),
+    version:'新手教程',configured:savedKeys.has(id),proxy:'',dataDirectory:'仅使用本窗口的练习资料'};
+}
 
 function createProject(state) {
   current = crypto.randomUUID();
@@ -54,6 +65,7 @@ function startExtraction(spec) {
 
 window.keeperDesktop = {
   practice:true,
+  exampleKey,
   bootstrap: async () => ({state:structuredClone(projects.get(current))}),
   projects: async () => Array.from(projects.values(), state => ({
     id:state._projectId,title:state.title,sourceName:state.sourceName,players:state.players,
@@ -62,7 +74,25 @@ window.keeperDesktop = {
   saveProject: async (id,state) => {projects.set(id,structuredClone(state));},
   createProject: async state => createProject(state),
   openProject: async id => {if (projects.has(id)) current=id;},
-  settings: async () => ({provider:'openai',activeProvider:'openai',providerName:'模拟 AI',model:'练习模型',version:'引导演示',configured:true,proxy:'',dataDirectory:'仅使用本窗口的练习资料'}),
+  settings: async id => settings(id),
+  setKey: async (id,value) => {
+    providerInfo(id);
+    if(value!==exampleKey)throw Error('请使用教程提供的示例密钥。');
+    savedKeys.add(id);
+    tested=false;
+  },
+  saveSettings: async ({provider,model}) => {
+    providerInfo(provider);
+    models[provider]=model;
+    activeProvider=provider;
+    tested=false;
+    return settings();
+  },
+  testConnection: async () => {
+    if(!savedKeys.has(activeProvider))throw Error('请先安全保存示例密钥。');
+    tested=true;
+    return {ok:true,message:`${providerInfo(activeProvider).name} 模拟连接成功。`};
+  },
   extractionJobs: async () => listTasks(),
   extractionJob: async id => structuredClone(tasks.get(id)),
   onExtractionChanged: fn => {listeners.add(fn);return ()=>listeners.delete(fn);},
@@ -78,4 +108,7 @@ window.keeperDesktop = {
 };
 
 await import('./desktop-bootstrap.mjs');
-startGuide({finished:()=>listTasks().some(task=>task.status==='completed')});
+startGuide({
+  finished:()=>listTasks().some(task=>task.status==='completed'),
+  connection:()=>({saved:savedKeys.has('deepseek'), tested:tested&&activeProvider==='deepseek'})
+});
