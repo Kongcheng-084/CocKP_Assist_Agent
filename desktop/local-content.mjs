@@ -4,6 +4,12 @@ import crypto from 'node:crypto';
 import {atomicWrite,packProject,unpackProject} from './store.mjs';
 const MIME={'.html':'text/html;charset=utf-8','.js':'text/javascript;charset=utf-8','.mjs':'text/javascript;charset=utf-8','.css':'text/css;charset=utf-8','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.wasm':'application/wasm','.bcmap':'application/octet-stream','.gz':'application/octet-stream','.ttf':'font/ttf','.woff2':'font/woff2'};
 const csp="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
+export async function serveUi(ui, relative, transform) {
+  const file=path.resolve(ui,'.'+relative);
+  if(!file.startsWith(ui+path.sep))return new Response('Forbidden',{status:403});
+  const bytes=await fs.readFile(file);
+  return new Response(transform?transform(bytes.toString()):bytes,{headers:{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','Content-Security-Policy':csp,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
+}
 export class LocalContent{
   constructor({ui,root,legacy,origin,network}){Object.assign(this,{ui,root,legacy,origin,network});this.pending=new Map();}
   async immutable(url,localOnly=false){
@@ -62,11 +68,9 @@ export class LocalContent{
         const cached=await this.immutable(name);if(cached)return cached;
         if(!name.startsWith('/api/')&&name!=='/healthz'){
           const relative=name==='/login'?'/web-login.html':name==='/'||name==='/index.html'?'/index.html':name;
-          const file=path.resolve(this.ui,'.'+relative);if(!file.startsWith(this.ui+path.sep))return new Response('Forbidden',{status:403});
-          let bytes=await fs.readFile(file);
-          if(relative==='/index.html')bytes=Buffer.from(bytes.toString().replace('src="desktop-bootstrap.mjs"','src="local-first-bootstrap.mjs"').replace('</head>','<link rel="stylesheet" href="web.css"></head>'));
-          if(relative==='/web-login.html')bytes=Buffer.from(bytes.toString().replace('</form></main>','</form><button type="button" id="restore-local">恢复本机备份</button><input type="file" id="restore-local-file" accept=".kpproj" hidden></main>'));
-          return new Response(bytes,{headers:{'Content-Type':MIME[path.extname(file)]||'application/octet-stream','Content-Security-Policy':csp,'X-Content-Type-Options':'nosniff','Cache-Control':'no-store'}});
+          if(relative==='/index.html')return await serveUi(this.ui,relative,html=>html.replace('src="desktop-bootstrap.mjs"','src="local-first-bootstrap.mjs"').replace('</head>','<link rel="stylesheet" href="web.css"></head>'));
+          if(relative==='/web-login.html')return await serveUi(this.ui,relative,html=>html.replace('</form></main>','</form><button type="button" id="restore-local">恢复本机备份</button><input type="file" id="restore-local-file" accept=".kpproj" hidden></main>'));
+          return await serveUi(this.ui,relative);
         }
       }
       return await this.network(request);

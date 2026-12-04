@@ -4,6 +4,7 @@ for(const required of ['/desktop/main.mjs','/desktop/extraction-jobs.mjs','/ui/c
 if(files.some(x=>/(^|\/)(\.env[^/]*|openai-key\.dat|deepseek-key\.dat|original\.pdf|test-user|\.runtime)(\/|$)/.test(x)))throw new Error('Private file in release');
 const p=JSON.parse(asar.extractFile(file,'package.json'));if(p.version!==version)throw new Error('Unexpected release version');
 for(const name of ['desktop/cloud-main.mjs','desktop/cloud-connection.mjs','desktop/cloud-profile.json','desktop/cloud-known_hosts','desktop/cloud-loading.html'])if(!files.includes('/'+name))throw new Error('Cloud client file missing: '+name);
+for(const name of ['desktop/tutorial.mjs','ui/tutorial-bootstrap.mjs','ui/tutorial-guide.mjs','ui/tutorial-guide.css'])if(!files.includes('/'+name))throw new Error('Tutorial file missing: '+name);
 if(!asar.extractFile(file,'desktop/main.mjs').toString().includes('./cloud-main.mjs'))throw new Error('Cloud entry missing');
 if(!asar.extractFile(file,'ui/providers.mjs').toString().includes('https://api.deepseek.com/chat/completions'))throw new Error('DeepSeek not included');
 if(files.some(x=>/\/(scripts|tests|\.runtime)\//.test(x)))throw new Error('Development test code included');

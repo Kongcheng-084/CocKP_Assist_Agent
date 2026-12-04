@@ -1,0 +1,17 @@
+#kp-tutorial-guide{--walk-paper:#fff8ee;--walk-ink:#624533;--walk-stroke:#cba083;--walk-deep:#8b5e46;pointer-events:none}
+#kp-tutorial-guide [hidden]{display:none!important}
+.walk-frame{position:fixed;z-index:310;border:2px solid var(--walk-deep);border-radius:10px;box-shadow:0 0 0 3px #fff6e9,0 0 0 7px #b67c5550;pointer-events:none}
+.walk-tip{position:fixed;z-index:311;width:min(282px,calc(100vw - 26px));padding:13px 15px 16px;background:var(--walk-paper);border:1px solid var(--walk-stroke);border-radius:10px;box-shadow:0 12px 30px #693d212a;color:var(--walk-ink);pointer-events:auto}
+.walk-tip::before{content:"";position:absolute;width:10px;height:10px;background:var(--walk-paper);transform:rotate(45deg);border:solid var(--walk-stroke);border-width:0;pointer-events:none}
+.walk-tip[data-side="right"]::before{left:-6px;top:calc(var(--walk-arrow) - 5px);border-width:0 0 1px 1px}
+.walk-tip[data-side="left"]::before{right:-6px;top:calc(var(--walk-arrow) - 5px);border-width:1px 1px 0 0}
+.walk-tip[data-side="bottom"]::before{top:-6px;left:calc(var(--walk-arrow) - 5px);border-width:1px 0 0 1px}
+.walk-tip[data-side="top"]::before{bottom:-6px;left:calc(var(--walk-arrow) - 5px);border-width:0 1px 1px 0}
+.walk-tip[data-side="none"]::before{display:none}
+.walk-head{display:flex;align-items:center;justify-content:space-between;gap:7px;font-size:11.5px;color:#795e4b;line-height:1.25;margin-bottom:7px}
+.walk-tip h2{font:650 16px/1.25 system-ui,"Microsoft YaHei",sans-serif;margin-bottom:5px;letter-spacing:.02em;color:#543b2c}
+#walk-message{font-size:13px;line-height:1.65}
+#kp-tutorial-guide button{font:600 11.5px/1.25 system-ui,"Microsoft YaHei",sans-serif;border:1px solid transparent;padding:6px 9px;border-radius:5px;background:transparent;color:var(--walk-ink);cursor:pointer}
+#kp-tutorial-guide button:hover{background:#efddce}
+#kp-tutorial-guide button:focus-visible{outline:2px solid var(--walk-deep);outline-offset:2px}
+.walk-dock{position:fixed;z-index:312;bottom:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:3px 5px 3px 10px;background:#f5e4d6;border:1px solid #d7b79e;border-radius:8px;color:#71513c;box-shadow:0 6px 15px #5c3f241c;pointer-events:auto;font-size:11px;white-space:nowrap}

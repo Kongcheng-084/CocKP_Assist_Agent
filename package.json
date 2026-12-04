@@ -1,7 +1,7 @@
 {
   "name": "keeper-prep-desktop",
   "productName": "KP备团台",
-  "version": "0.16.9",
+  "version": "0.16.10",
   "description": "CoC KP 备团应用 · 桌面与自托管网页",
   "author": "Keeper Prep",
   "type": "module",

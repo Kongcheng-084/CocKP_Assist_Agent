@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';import path from 'node:path';import {fileURLTo
 import {providerInfo,modelFor,providerError} from '../ui/providers.mjs';
 import {Store,atomicWrite} from './store.mjs';import {extractRequest,MODEL} from '../lib/keeper-api.mjs';
 import {ExtractionJobs} from './extraction-jobs.mjs';
+import {showTutorial,tutorialStart} from './tutorial.mjs';
 const require=createRequire(import.meta.url),base=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const standalone=require('../package.json').keeperEdition==='standalone';
 const core=require('../ui/core.js');
@@ -85,7 +86,7 @@ if(lock)app.whenReady().then(async()=>{
  session.defaultSession.webRequest.onBeforeRequest((details,cb)=>{let allowed=false;try{const u=new URL(details.url);allowed=u.protocol==='keeper:'&&u.hostname==='desk'||['blob:','data:','devtools:'].includes(u.protocol)||u.protocol==='https:'&&['api.openai.com','api.deepseek.com'].includes(u.hostname);}catch{}cb({cancel:!allowed});});
  Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'文件',submenu:[{role:'close',label:'退出'}]},{label:'编辑',submenu:[{role:'undo',label:'撤销'},{role:'redo',label:'重做'},{type:'separator'},{role:'cut',label:'剪切'},{role:'copy',label:'复制'},{role:'paste',label:'粘贴'},{role:'selectAll',label:'全选'}]},{label:'视图',submenu:[{role:'resetZoom',label:'实际大小'},{role:'zoomIn',label:'放大'},{role:'zoomOut',label:'缩小'},{role:'togglefullscreen',label:'全屏'}]}]));
  win=new BrowserWindow({width:1320,height:900,minWidth:820,minHeight:620,show:false,title,icon:path.join(base,'desktop','icon.png'),backgroundColor:'#f8f4ee',autoHideMenuBar:true,webPreferences:{preload:path.join(base,'desktop','preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
- win.webContents.setWindowOpenHandler(({url})=>{try{const u=new URL(url);if(u.protocol==='https:'&&['platform.openai.com','developers.openai.com','platform.deepseek.com','api-docs.deepseek.com'].includes(u.hostname))shell.openExternal(url);}catch{}return {action:'deny'};});
+ win.webContents.setWindowOpenHandler(({url})=>{if(url===tutorialStart&&trusted(win.webContents.getURL())){void showTutorial(win);return {action:'deny'};}try{const u=new URL(url);if(u.protocol==='https:'&&['platform.openai.com','developers.openai.com','platform.deepseek.com','api-docs.deepseek.com'].includes(u.hostname))shell.openExternal(url);}catch{}return {action:'deny'};});
  win.webContents.on('will-navigate',(event,url)=>{if(!trusted(url))event.preventDefault();});
  win.on('close',event=>{if(allowClose)return;event.preventDefault();if(closing)return;closing=true;win.webContents.send('keeper:before-close');setTimeout(async()=>{if(!closing||allowClose||win.isDestroyed())return;closing=false;const result=await dialog.showMessageBox(win,{type:'warning',message:'应用尚未完成保存。',detail:'建议继续等待，避免丢失最后的编辑。',buttons:['继续等待','直接退出'],defaultId:0,cancelId:0});if(result.response===1){allowClose=true;win.close();}},5000);});
  win.once('ready-to-show',()=>win.show());await win.loadURL('keeper://desk/index.html');

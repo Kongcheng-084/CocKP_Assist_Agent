@@ -4,6 +4,7 @@ import path from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {CloudConnection} from './cloud-connection.mjs';
 import {LocalContent} from './local-content.mjs';
+import {showTutorial,tutorialStart} from './tutorial.mjs';
 const directory=path.dirname(fileURLToPath(import.meta.url));
 app.setName('KP备团台');
 const dataArg=process.argv.find(a=>a.startsWith('--client-data-dir='));
@@ -64,7 +65,7 @@ export async function startCloudClient(){
   clientSession.setPermissionRequestHandler((_w,_p,cb)=>cb(false));clientSession.setPermissionCheckHandler(()=>false);
   clientSession.webRequest.onBeforeRequest((details,cb)=>{let allowed=false;try{const u=new URL(details.url);allowed=isAllowed(details.url)||['blob:','data:','devtools:'].includes(u.protocol);}catch{}cb({cancel:!allowed});});
   win=new BrowserWindow({width:1320,height:900,minWidth:820,minHeight:620,show:false,title:'KP 备团台 · 云端',backgroundColor:'#f8f4ee',icon:path.join(directory,'icon.png'),autoHideMenuBar:true,webPreferences:{session:clientSession,contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
-  win.webContents.setWindowOpenHandler(({url})=>{try{const u=new URL(url);if(u.protocol==='https:'&&external.has(u.hostname))shell.openExternal(url);}catch{}return {action:'deny'};});
+  win.webContents.setWindowOpenHandler(({url})=>{if(url===tutorialStart&&isCloud(win.webContents.getURL())){void showTutorial(win);return {action:'deny'};}try{const u=new URL(url);if(u.protocol==='https:'&&external.has(u.hostname))shell.openExternal(url);}catch{}return {action:'deny'};});
   win.webContents.on('will-navigate',(e,url)=>{if(!isAllowed(url))e.preventDefault();});win.webContents.on('will-redirect',(e,url)=>{if(!isAllowed(url))e.preventDefault();});
   win.webContents.on('will-attach-webview',e=>e.preventDefault());win.on('page-title-updated',e=>{e.preventDefault();title(online);});
   win.webContents.on('will-prevent-unload',e=>{if(allowClose)e.preventDefault();});
