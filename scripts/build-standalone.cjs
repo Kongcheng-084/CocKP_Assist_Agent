@@ -16,9 +16,8 @@ build({
     extraMetadata:{main:'desktop/local-main.mjs',keeperEdition:'standalone'},
     extraResources:[{from:seed,to:'starter.kpproj'}],
     files:[
-      'desktop/{local-main.mjs,preload.cjs,store.mjs,extraction-jobs.mjs,map-assets.mjs,icon.png}',
+      'desktop/{local-main.mjs,local-content.mjs,tutorial.mjs,preload.cjs,store.mjs,extraction-jobs.mjs,map-assets.mjs,icon.png}',
       '!desktop/cloud-*',
-      '!desktop/local-content.mjs',
       '!desktop/main.mjs',
       'lib/**',
       'ui/**',
