@@ -241,14 +241,23 @@ export function localFirst(base,{authorize,request,activate,download,pick,db=new
       if(item.conflict&&belongsTo(current?.state,item.key))await db.mutate(item.key,latest=>({...latest,conflict:false}));
     }
   };
-  D.syncNow=async()=>{await sync();if(online)await checkCloud();return status();};
+  D.syncNow=async({pullCloud=false}={})=>{
+    const id=active;
+    await sync();
+    if(online)await checkCloud();
+    if(pullCloud&&online&&remoteNew&&id===active&&await D.refreshCloud({onlyIfClean:true}))return {pulled:true};
+    return status();
+  };
   D.onSyncChanged=fn=>{changed.add(fn);return ()=>changed.delete(fn);};
-  D.refreshCloud=async()=>{
-    if(adopting)return;
+  D.refreshCloud=async({onlyIfClean=false}={})=>{
+    if(adopting)return false;
+    const id=active;
+    const clean=async()=>!window.KeeperDesktopUI?.hasUnsaved()&&!await projectPending(id);
     adopting=true;
     try{
       await working;await checking;
-      const id=active,projectKey='project:'+id,local=await db.get(projectKey);
+      if(active!==id||onlyIfClean&&!await clean())return false;
+      const projectKey='project:'+id,local=await db.get(projectKey);
       const prefix=pagePrefix(local.state),cached=prefix?await db.all(prefix):[];
       const numbers=cached.map(page=>Number(page.key.split(':').at(-1)));
       const fresh=await remote('syncProject',id,numbers).catch(async error=>{
@@ -281,8 +290,9 @@ export function localFirst(base,{authorize,request,activate,download,pick,db=new
       const at=Date.now();
       entries.set('history:'+id+':'+at,{state:local.state,pages:cached.map(page=>page.value).filter(Boolean),revision:local.revision,at});
       entries.set(projectKey,{state:fresh.state,revision:fresh.revision,seq:local.seq+1,dirty:false});
+      if(onlyIfClean&&(active!==id||!await clean()))return false;
       await db.replace(entries,[[projectKey,local.seq,local.revision],...expect.values()]);
-      remoteNew=false;location.reload();
+      remoteNew=false;location.reload();return true;
     }finally{adopting=false;}
   };
   setInterval(()=>{if(!booting)D.syncNow().catch(()=>{});},30000);

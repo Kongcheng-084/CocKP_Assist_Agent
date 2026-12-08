@@ -190,10 +190,10 @@ const actions={
    const summary=s.checkedAt?'上次核对于 '+new Date(s.checkedAt).toLocaleTimeString('zh-CN')+'。':'尚未核对当前模组。';
    H.modal('云端同步',`<p>当前模组有 ${s.projectPending} 项待同步、${s.projectConflicts} 项冲突。${summary}</p>
      ${s.error?'<p class="desktop-help">'+esc(s.error)+'</p>':''}
-     ${s.remoteNew?'<p>云端有新版本。采用时会保留本机历史副本。</p>':''}
+     ${s.remoteNew?'<p>云端有新版本。本机改动同步后，点「立即同步」可拉取新版，并保留本机历史副本。</p>':''}
      <div class="button-group">${H.btn('local-sync-now','立即同步')}${H.btn('local-history','本机历史','ghost')}${H.btn('web-export-draft','下载本机草稿','ghost')}${H.btn('local-cloud-version','采用云端版本','ghost',s.online?'':'disabled')}${H.btn('local-login','重新登录云端','ghost')}</div>`,H.btn('close','关闭'),true);
  },
- 'local-sync-now':async()=>{await flush();await D.reviewConflicts?.();await D.syncNow();await actions['local-sync']();},
+ 'local-sync-now':async()=>{await flush();await D.reviewConflicts?.();const result=await D.syncNow({pullCloud:true});if(!result.pulled)await actions['local-sync']();},
  'local-cloud-version':async()=>{await flush();if(!confirm('采用服务器保存的版本？本机当前版本会留存一份历史副本。'))return;await D.refreshCloud();},
  'local-login':async()=>{await flush();location.assign('/login');},
  'web-menu':()=>{const open=document.body.classList.toggle('mobile-nav-open');document.querySelector('[data-action="web-menu"]')?.setAttribute('aria-expanded',String(open));},
