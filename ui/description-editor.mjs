@@ -1,4 +1,4 @@
-import {newDescription, saveDescription} from './descriptions.mjs';
+import {DESCRIPTION_TONES, newDescription, saveDescription} from './descriptions.mjs';
 import {layerField, readLayer, wallStackRanks} from './card-layers.mjs';
 import {characterFields} from './character-ui.mjs';
 
@@ -32,7 +32,7 @@ export function createDescriptions(H) {
    return `<section data-description-tools>
      ${d.generatedText?`<details open><summary>AI 扩写草稿 · ${esc(d.model)}</summary><p class="evidence-text">${esc(d.generatedText)}</p>${btn('desc-adopt','采用草稿','secondary',disabled)}${btn('desc-discard','丢弃草稿','ghost',disabled)}</details>`:''}
      <div class="form-row"><label for="desc-overview">场景概述</label><textarea id="desc-overview" rows="3" maxlength="12000" placeholder="写下调查员初见这个场景时能看到、听到或闻到的事物" ${disabled}>${esc(d.overview)}</textarea></div>
-     <div class="form-pair">${[['tone','氛围',['克制写实','悬疑不安','阴森压迫']],['length','篇幅',['简洁','细致','详尽']]].map(([key,label,choices])=>
+     <div class="form-pair">${[['tone','氛围',Object.keys(DESCRIPTION_TONES)],['length','篇幅',['简洁','细致','详尽']]].map(([key,label,choices])=>
        `<div class="form-row"><label for="desc-${key}">${label}</label><select id="desc-${key}" ${disabled}>${choices.map(v=>option(v,v,d[key])).join('')}</select></div>`).join('')}</div>
    </section>`;
  }
