@@ -18,7 +18,7 @@ export function createDescriptions(H) {
  function page(){const ranks=wallStackRanks(list());const shown=list().filter(d=>(d.title+' '+d.text).includes(query));return `${resumeButtons()}<div class="wall-toolbar"><div class="wall-progress">${list().length} 张描述<span class="description-scope">本模组共用</span></div><div class="wall-tools"><label class="search">${icon('search')}<input id="desc-search" aria-label="搜索描述" placeholder="搜索描述" value="${esc(query)}"></label></div></div><section class="mosaic-wall"><div class="mosaic-grid" data-count="${shown.length}">${shown.map((d,i)=>`<article class="evidence-card mosaic-tile tone-${i%4} shape-${i%7}" data-evidence-id="${d.id}" style="--wall-stack:${ranks.get(d.id)}"><div class="evidence-paper"><button class="evidence-title" data-action="peek" data-id="${d.id}" aria-expanded="false">${esc(d.title||'未命名描述')}</button><div class="evidence-details"><div class="detail-meta">${d.model?'AI 扩写 / KP 编辑':'手写描述'}</div><p class="evidence-text">${esc(d.text||'尚未填写正文')}</p><div class="evidence-card-footer"><div class="button-group"><button class="icon-button" data-action="desc-edit" data-id="${d.id}" aria-label="编辑 ${esc(d.title)}">${icon('edit')}</button><button class="icon-button" data-action="desc-delete" data-id="${d.id}" aria-label="删除 ${esc(d.title)}">${icon('close')}</button></div></div></div></div></article>`).join('')||'<div class="wall-empty">暂无描述</div>'}</div></section>`;}
 
  function session(card, isNew, category='description', characterType='unknown') {
-   return {card,isNew,category,characterType,statsText:'',project:H.getState(),checking:false,request:null};
+   return {card,isNew,category,characterType,statsText:'',project:H.getState(),request:null};
  }
  function editorFor(s) {
    const form=$('[data-description-editor]');
@@ -92,22 +92,27 @@ export function createDescriptions(H) {
    H.save();H.close();H.render();H.toast(description?'描述已保存。':'已添加自定义事实，请核对后确认。');
  }
  async function generate() {
-   const s=current, form=editorFor(s);
-   if(!form || s.category!=='description'||s.checking)return;
+   const s=current;
+   if(!editorFor(s) || s.category!=='description')return;
    if(running)return H.toast('请等待当前扩写完成。');
    capture(s);
    if(!s.card.overview.trim()){$('#desc-overview').focus();return H.toast('请先填写场景概述。');}
-   s.checking=true;
+   s.request=null;
+   H.modal('确认扩写','<p id="desc-connection" role="status">正在读取 AI 设置…</p><p>将发送场景概述、氛围和篇幅。按服务商实际用量计费。</p>',
+     btn('desc-resume','返回编辑')+btn('desc-run','开始扩写','','disabled'));
+   const status=$('#desc-connection'), start=$('[data-action="desc-run"]');
+   const stillOpen=()=>status.isConnected&&current===s&&s.project===H.getState();
    try {
      const config=await window.keeperDesktop.settings();
-     if(editorFor(s)!==form || current!==s || s.category!=='description')return;
-     if(!config.configured)return H.toast('请先在应用设置中保存当前服务商密钥。');
-     capture(s);
+     if(!stillOpen())return;
+     if(!config.configured){status.textContent='请先在应用设置中保存当前服务商密钥。';return;}
      const {overview,tone,length}=s.card;
-     if(!overview.trim())return H.toast('请先填写场景概述。');
      s.request={overview,tone,length};
-     H.modal('确认扩写',`<p>${esc(config.providerName)} · ${esc(config.model)}</p><p>将发送场景概述、氛围和篇幅。按服务商实际用量计费。</p>`,btn('desc-resume','返回编辑')+btn('desc-run','开始扩写'));
-   } finally {s.checking=false;}
+     status.textContent=config.providerName+' · '+config.model;
+     start.disabled=false;
+   } catch(error) {
+     if(stillOpen())status.textContent=error.message||'无法读取 AI 设置，请返回编辑后重试。';
+   }
  }
  async function run() {
    const s=current;

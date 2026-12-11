@@ -100,6 +100,18 @@
   const actions={'pdf-attach':()=>requestFile('attach'),'pdf-use':usePdf,'pdf-prev':()=>gotoPage(session.active-1),'pdf-next':()=>gotoPage(session.active+1),'pdf-page':gotoPage,'pdf-extract':extract,'pdf-ocr':ocr,'pdf-cancel':cancel,'pdf-save-text':saveText,'pdf-ignore':ignorePage,'pdf-export-text':exportText,'pdf-export-json':exportJson,'pdf-reset-text':()=>draw(),'pdf-add-card':addCard,'pdf-save-card':saveCard,'pdf-back':()=>showModal(),'pdf-open':()=>openSource(1)};
   document.addEventListener('change',event=>{if(!session)return;if(event.target.id==='pdf-page-number')gotoPage(Number(event.target.value));if(event.target.id==='pdf-language')session.language=event.target.value;if(event.target.id==='pdf-zoom'){session.zoom=Number(event.target.value);renderPage();}});
   document.addEventListener('keydown',event=>{if(event.target.id==='pdf-page-number'&&event.key==='Enter')gotoPage(Number(event.target.value));});
-  async function extractionData(){if(session?.record.id===H.getState().pdf?.id&&hasDirtyText())throw new Error("请先保存当前页校对。");const id=H.getState().pdf?.id,doc=await get("documents",id);if(!doc)throw new Error("请先关联原 PDF。");const records=session?.record.id===id?pages():await Promise.all(Array.from({length:doc.pageCount},async(_,i)=>(await get("pages",id+":"+(i+1)))||P.initialPage(i+1)));return P.exportData(doc,records);}
+  async function extractionData(range){
+    const doc=H.getState().pdf;
+    if(!doc)throw new Error("请先关联原 PDF。");
+    const active=session?.record.id===doc.id?session:null;
+    if(active&&hasDirtyText())throw new Error("请先保存当前页校对。");
+    const start=range?.start??1,end=range?.end??doc.pageCount;
+    const records=await Promise.all(Array.from({length:end-start+1},async(_,offset)=>{
+      const number=start+offset;
+      const record=active?active.records.get(number):await get("pages",doc.id+":"+number);
+      return record||P.initialPage(number);
+    }));
+    return P.exportData(doc,records);
+  }
   root.KeeperPdfWorkspace={acceptSavedPage:value=>{if(value?.documentId===session?.record.id){session.records.set(value.page,value);invalidate(value.page);if(rootElement())draw();}},extractionData,configure:hooks=>H=hooks,actions,openFile,requestFile,mount,openSource,beforeClose,isBusy:()=>!!session?.busy,resetFileMode:()=>fileMode='import',hasProject:()=>!!H?.getState().pdf};
 })(window);

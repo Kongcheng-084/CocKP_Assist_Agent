@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
 import {createKeeperServer} from '../server/app.mjs';
 import {passwordHash} from '../server/security.mjs';
+import {DESCRIPTION_TONES} from '../ui/descriptions.mjs';
 
 const base=process.argv.includes('--release')?path.resolve('release/'+JSON.parse(await fs.readFile('package.json','utf8')).version+'/win-unpacked/resources/app.asar'):path.resolve('.');
 const root=path.resolve('.runtime/description-ui-'+crypto.randomUUID());
@@ -37,7 +38,25 @@ async function exercise() {
  await js('document.querySelector("[data-view=facts]").click();document.querySelector("[data-action=wall][data-id=descriptions]").click()');assert.equal(await js('!!document.querySelector("[data-view=descriptions]")'),false);assert.equal(await js('document.querySelectorAll(".wall-tab").length'),6);assert.deepEqual(await js('Array.from(document.querySelectorAll(".page-heading button"),b=>b.textContent.trim())'),['自定义事实']);
  await click('custom-fact');assert.equal(await js('document.querySelector("#custom-category").value'),'description');
  await js('for(const [key,value] of [["title","候车室"],["overview","旧候车室，下着雨。"],["text","原有手写正文"]]){const e=document.querySelector((key==="overview"?"#desc-":"#custom-")+key);e.value=value;e.dispatchEvent(new Event("input",{bubbles:true}));}');
- await click('desc-generate');for(let i=0;i<30&&!await js('!!document.querySelector("[data-action=desc-run]")');i++)await pause();await click('desc-run');
+ await js(`window.testFetch=window.fetch;
+   window.fetch=(url,options)=>String(url).endsWith('/api/rpc/settings')?
+     new Promise(resolve=>{window.releaseSettings=()=>resolve(window.testFetch(url,options));}):
+     window.testFetch(url,options);void 0;`);
+ const descriptionDialogMs=await js(`(()=>{
+   const start=performance.now();document.querySelector('[data-action=desc-generate]').click();
+   if(!document.querySelector('[data-action=desc-run]:disabled')||!document.querySelector('#desc-connection'))return null;
+   return performance.now()-start;
+ })()`);
+ assert.notEqual(descriptionDialogMs,null);
+ assert.equal(requests.length,0);
+ await click('desc-resume');
+ await js('window.releaseSettings()');
+ await pause();
+ assert.ok(await js('!!document.querySelector("#desc-overview") && !document.querySelector("#desc-connection")'));
+ await click('desc-generate');
+ await js('window.releaseSettings();window.fetch=window.testFetch;void 0');
+ await until(()=>js('!!document.querySelector("[data-action=desc-run]:enabled")'));
+ await click('desc-run');
  for(let i=0;i<40&&!await js('!!document.querySelector("[data-action=desc-adopt]")');i++)await pause();assert.equal(await js('document.querySelector("#custom-text").value'),'原有手写正文');assert.equal(requests.length,1);
  await click('desc-adopt');assert.equal(await js('document.querySelector("#custom-text").value'),'雨滴敲在候车室的窗上。');await click('custom-save');await js('window.KeeperDesktopUI.flush()');
  const before=await js('window.keeperDesktop.bootstrap().then(b=>b.state)');assert.equal(before.descriptions.length,1);assert.equal(before.descriptions[0].text,'雨滴敲在候车室的窗上。');
@@ -63,11 +82,11 @@ async function exercise() {
  document.querySelector('#desc-overview').value='旧灯塔里的候车室';document.querySelector('#desc-tone').value='悬疑不安';document.querySelector('#desc-length').value='简洁';
  for(const value of ['clue','description']){cat.value=value;cat.dispatchEvent(new Event('change',{bubbles:true}));}`);
  assert.equal(await js('document.querySelector("[data-action=desc-generate]").checkVisibility()'),true);
- await click('desc-generate');await until(()=>js('!!document.querySelector("[data-action=desc-run]")'));await click('desc-resume');
+ await click('desc-generate');await until(()=>js('!!document.querySelector("[data-action=desc-run]:enabled")'));await click('desc-resume');
  assert.equal(await js('document.querySelector("#custom-text").value'),'窗外的灯光。');assert.equal(requests.length,1);
- await click('desc-generate');await until(()=>js('!!document.querySelector("[data-action=desc-run]")'));await click('desc-run');
+ await click('desc-generate');await until(()=>js('!!document.querySelector("[data-action=desc-run]:enabled")'));await click('desc-run');
  await until(()=>js('!!document.querySelector("[data-action=desc-adopt]")'));await click('desc-adopt');
- assert.deepEqual(requests[1],{overview:'旧灯塔里的候车室',tone:'悬疑不安',length:'约 150–250 字'});
+ assert.deepEqual(requests[1],{overview:'旧灯塔里的候车室',tone:'悬疑不安',toneGuidance:DESCRIPTION_TONES.悬疑不安,length:'约 150–250 字'});
  assert.equal(await js('document.querySelector("#custom-title").value'),'灯光');
  assert.equal(await js('document.querySelector("#custom-text").value'),resultText);
  await click('custom-save');await js('window.KeeperDesktopUI.flush()');
@@ -120,6 +139,48 @@ async function exercise() {
  const synced=(await backend.store.load(manual._projectId)).descriptions;
  assert.equal(synced.filter(d=>d.title==='灯光'&&d.layer===7&&d.text===resultText).length,1);
  assert.equal(requests.length,2);
+ const pdfId='a'.repeat(64), pdfProject=await backend.store.create({...manual,title:'提取范围测试',pdf:{id:pdfId,name:'范围测试.pdf',pageCount:13}});
+ const pdfLoaded=new Promise(r=>win.webContents.once('did-finish-load',r));
+ await js(`window.keeperDesktop.openProject(${JSON.stringify(pdfProject._projectId)}).then(()=>location.reload());void 0`);
+ await pdfLoaded;
+ await until(()=>js('!!document.querySelector("[data-action=ai-open]")'));
+ const extractionDialogMs=await js(`(()=>{
+   const original=window.fetch;
+   window.pdfReads=[];
+   window.fetch=(url,options)=>{
+     if(String(url).endsWith('/api/rpc/settings'))return new Promise(resolve=>{window.releaseSettings=()=>resolve(original(url,options));});
+     if(String(url).endsWith('/api/rpc/pdfGet')){
+       const [kind,id]=JSON.parse(options.body);
+       window.pdfReads.push({kind,id});
+       return new Promise(resolve=>{window.releasePage=()=>resolve(Response.json({result:{value:{
+         key:id,documentId:${JSON.stringify(pdfId)},page:3,status:'text',method:'text',revision:1,text:'第 3 页原文。'
+       },revision:'test-revision'}}));});
+     }
+     if(String(url).endsWith('/api/rpc/pdfMeta')||String(url).startsWith('/api/pdf/'))window.pdfReads.push({url});
+     return original(url,options);
+   };
+   const start=performance.now();document.querySelector('[data-action=ai-open]').click();
+   if(!document.querySelector('[data-action=ai-preview]:disabled')||!document.querySelector('#ai-scope'))return null;
+   const elapsed=performance.now()-start;
+   const scope=document.querySelector('#ai-scope');scope.value='range';scope.dispatchEvent(new Event('change',{bubbles:true}));
+   document.querySelector('#ai-start').value='3';document.querySelector('#ai-end').value='3';
+   return elapsed;
+ })()`);
+ assert.notEqual(extractionDialogMs,null);
+ assert.deepEqual(await js('window.pdfReads'),[]);
+ await js('window.releaseSettings()');
+ await until(()=>js('!!document.querySelector("[data-action=ai-preview]:enabled")'));
+ await click('ai-preview');
+ assert.match(await js('document.querySelector("#ai-input-status").textContent'),/正在准备/);
+ await until(()=>js('window.pdfReads.length>0'));
+ assert.deepEqual(await js('window.pdfReads'),[{kind:'pages',id:pdfId+':3'}]);
+ await js('window.releasePage()');
+ await until(()=>js('!!document.querySelector("[data-action=ai-run]:enabled")'));
+ assert.match(await js('document.querySelector(".ai-input").textContent'),/第 3 页原文/);
+ await click('ai-back');
+ assert.deepEqual(await js('["#ai-scope","#ai-start","#ai-end"].map(s=>document.querySelector(s).value)'),['range','3','3']);
+ assert.equal(requests.length,2);
+ console.log('AI_DIALOG_TIMING '+JSON.stringify({descriptionDialogMs,extractionDialogMs}));
  clearTimeout(timeout);console.log('DESCRIPTION_UI_PASSED desktop_local_first one_entry two_creation_paths mock_deepseek adopt_save_sync edit_map_layers');app.exit(0);
 }
 exercise().catch(error=>{console.error(error.stack);clearTimeout(timeout);app.exit(1);});

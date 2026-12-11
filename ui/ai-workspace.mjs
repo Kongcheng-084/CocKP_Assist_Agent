@@ -5,19 +5,79 @@ import * as A from './ai-core.mjs';
 import {normalizeBlocks,validateDocument,planExtraction} from './extraction-plan.mjs';
 export function createAiWorkspace(H){
  const C=window.KeeperCore,D=window.keeperDesktop,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const $=s=>document.querySelector(s);let available=[],pending=null,connection=null,range={start:1,end:5},tasks=[],panelOpen=false,starting=false,allPages=0;
+ const $=s=>document.querySelector(s);let pending=null,connection=null,range={start:1,end:5},tasks=[],panelOpen=false,starting=false,allPages=0;
  const Checks=createCheckUi(H,{D,esc,getRun:()=>pending,showResult});
  const statusNames={queued:'排队中',running:'提取中',paused:'已停止',failed:'未完成',completed:'已完成'};
  const label=b=>b?(b.pdf_page?'PDF 第 '+b.pdf_page+' 页':'段落 '+b.number):'出处缺失';
- async function getBlocks(split=true){const wrap=blocks=>split?normalizeBlocks(blocks):blocks;const state=H.getState();if(state.pdf){const data=await H.pdf.extractionData();return wrap(data.source_blocks.map(b=>({...b,number:b.pdf_page})));}
-  return wrap(state.blocks.filter(b=>b.sourceKind!=='ai-quote'&&!b.sourceStale).map((b,i)=>({block_id:b.id,text:b.text,section_title:b.title,pdf_page:b.page||null,number:i+1,parse_status:b.sourceKind==='excerpt-summary'?'summary':'text',revision:0})));
+ function textBlocks(state){
+  return state.blocks.filter(b=>b.sourceKind!=='ai-quote'&&!b.sourceStale).map((b,i)=>({block_id:b.id,text:b.text,section_title:b.title,pdf_page:b.page||null,number:i+1,parse_status:b.sourceKind==='excerpt-summary'?'summary':'text',revision:0}));
  }
- async function open(){available=await getBlocks();if(!available.length){H.toast('先在模组资料中提取文字、校对扫描页。');H.navigate('source');return;}
-  allPages=H.getState().pdf?.pageCount||Math.max(...available.map(b=>b.number));range={start:1,end:allPages};connection=await D.settings();showForm();
+ async function getBlocks(split=true,selection){
+  const state=H.getState();
+  const blocks=state.pdf?(await H.pdf.extractionData(selection)).source_blocks.map(b=>({...b,number:b.pdf_page})):
+   textBlocks(state).filter(b=>!selection||b.number>=selection.start&&b.number<=selection.end);
+  return split?normalizeBlocks(blocks):blocks;
  }
- function picked(){const full=$('#ai-scope').value==='full',start=full?1:Number($('#ai-start').value),end=full?allPages:Number($('#ai-end').value);if(!Number.isInteger(start)||!Number.isInteger(end)||start<1||start>end||end>allPages)throw new Error('请输入有效的起止范围。');range={start,end};const input={title:H.getState().title,blocks:available.filter(b=>b.number>=start&&b.number<=end)};validateDocument(input);return input;}
- function showForm(){const pdf=!!H.getState().pdf;H.modal('提取事实',`<div class="ai-connection">${esc(connection.providerName)} · ${esc(connection.model)}<span>${connection.configured?'已配置':'尚未配置密钥'}</span></div><div class="form-row"><label for="ai-scope">提取范围</label><select id="ai-scope"><option value="full">全文提取 · 共 ${allPages} ${pdf?'页':'段'}</option><option value="range">指定范围</option></select></div><div class="form-pair" id="ai-range" hidden><div class="form-row"><label for="ai-start">起始${pdf?'页':'段'}</label><input id="ai-start" type="number" min="1" max="${allPages}" value="${range.start}"></div><div class="form-row"><label for="ai-end">结束${pdf?'页':'段'}</label><input id="ai-end" type="number" min="1" max="${allPages}" value="${range.end}"></div></div><p class="ai-caption">全局梳理 → 详细提取 → 逐段查漏 → 跨章核对。软件自动分批，在后台运行，可继续阅读和编辑。</p>${H.getState().kind==='sample'&&!H.getState().pdf?'<p class="ai-message">当前是示例摘要。全文提取请先关联原 PDF。</p>':''}<p class="ai-caption">${D.practice?'练习使用本地模拟结果。':`仅向 ${esc(connection.providerName)} 发送本次原文及由它生成的背景索引。包含多个模型请求，按实际用量计费。`}</p>`,H.btn('close','取消')+H.btn('ai-preview','检查本次输入',''),true);}
- function preview(){const input=picked(),count=input.blocks.reduce((n,b)=>n+b.text.length,0),uncertain=[...new Set(input.blocks.filter(b=>!['corrected','text'].includes(b.parse_status)).map(label))],missingPages=[];
+ function open(){
+  const state=H.getState();
+  allPages=state.pdf?.pageCount??textBlocks(state).findLast(b=>b.text.trim())?.number??0;
+  if(!allPages){H.toast('先在模组资料中提取文字、校对扫描页。');H.navigate('source');return;}
+  range={start:1,end:allPages};connection=null;pending=null;
+  showForm();
+  return readSettings(state);
+ }
+ function connectionLabel(settings){
+  return esc(settings.providerName)+' · '+esc(settings.model)+'<span>'+(settings.configured?'已配置':'尚未配置密钥')+'</span>';
+ }
+ async function readSettings(state){
+  const status=$('#ai-connection'), next=$('[data-action="ai-preview"]');
+  const stillOpen=()=>status.isConnected&&state===H.getState();
+  try{
+   const settings=await D.settings();
+   if(!stillOpen())return;
+   connection=settings;
+   status.innerHTML=connectionLabel(settings);
+   next.disabled=false;
+  }catch(error){
+   if(stillOpen())status.textContent=error.message||'无法读取 AI 设置，请重新打开提取窗口重试。';
+  }
+ }
+ function pickedRange(){
+  const full=$('#ai-scope').value==='full',start=full?1:Number($('#ai-start').value),end=full?allPages:Number($('#ai-end').value);
+  if(!Number.isInteger(start)||!Number.isInteger(end)||start<1||start>end||end>allPages)throw new Error('请输入有效的起止范围。');
+  return {start,end};
+ }
+ function showForm(){
+  const state=H.getState(),unit=state.pdf?'页':'段',full=range.start===1&&range.end===allPages;
+  H.modal('提取事实',`<div class="ai-connection" id="ai-connection" role="status">${connection?connectionLabel(connection):'正在读取 AI 设置…'}</div>
+   <div class="form-row"><label for="ai-scope">提取范围</label><select id="ai-scope"><option value="full">全文提取 · 共 ${allPages} ${unit}</option><option value="range" ${full?'':'selected'}>指定范围</option></select></div>
+   <div class="form-pair" id="ai-range" ${full?'hidden':''}><div class="form-row"><label for="ai-start">起始${unit}</label><input id="ai-start" type="number" min="1" max="${allPages}" value="${range.start}"></div><div class="form-row"><label for="ai-end">结束${unit}</label><input id="ai-end" type="number" min="1" max="${allPages}" value="${range.end}"></div></div>
+   <p class="ai-caption">全局梳理 → 详细提取 → 逐段查漏 → 跨章核对。软件自动分批，在后台运行，可继续阅读和编辑。</p>
+   ${state.kind==='sample'&&!state.pdf?'<p class="ai-message">当前是示例摘要。全文提取请先关联原 PDF。</p>':''}
+   <p class="ai-caption">${D.practice?'练习使用本地模拟结果。':'仅向所选服务商发送本次原文及由它生成的背景索引。包含多个模型请求，按实际用量计费。'}</p><p id="ai-input-status" role="status" hidden></p>`,
+   H.btn('close','取消')+H.btn('ai-preview','检查本次输入','',connection?'':'disabled'),true);
+ }
+ async function preview(){
+  if(!connection)return;
+  const state=H.getState(), selection=pickedRange(), status=$('#ai-input-status'), next=$('[data-action="ai-preview"]');
+  const controls=[$('#ai-scope'),$('#ai-start'),$('#ai-end'),next];
+  for(const control of controls)control.disabled=true;
+  status.textContent='正在准备所选范围的文字…';status.hidden=false;
+  try{
+   const blocks=await getBlocks(true,selection);
+   if(!status.isConnected||state!==H.getState())return;
+   if(!blocks.length)throw new Error('所选范围没有可读文字，请在模组资料中提取文字或校对扫描页。');
+   const input={title:state.title,blocks};
+   validateDocument(input);
+   range=selection;
+   confirmInput(input);
+  }catch(error){
+   if(status.isConnected&&state===H.getState())status.textContent=error.message||'无法准备原文，请重试。';
+  }finally{
+   if(status.isConnected)for(const control of controls)control.disabled=false;
+  }
+ }
+ function confirmInput(input){const count=input.blocks.reduce((n,b)=>n+b.text.length,0),uncertain=[...new Set(input.blocks.filter(b=>!['corrected','text'].includes(b.parse_status)).map(label))],missingPages=[];
   if(H.getState().pdf)for(let p=range.start;p<=range.end;p++)if(!input.blocks.some(b=>b.pdf_page===p))missingPages.push(p);
   pending={projectId:H.getState()._projectId,input,documentId:H.getState().pdf?.id||null,sourceName:H.getState().sourceName,range:{...range},provider:connection.provider,model:connection.model,missingPages};
   const steps=planExtraction(input,connection.model,POLICY_VERSION),stageCounts=stage=>steps.filter(s=>s.stage===stage).length;
