@@ -4,11 +4,12 @@ import {factDetailsHtml,characterFields} from './character-ui.mjs';
 import {createAiWorkspace} from './ai-workspace.mjs';
 import {createWallArrangement} from './wall-arrangement.mjs';
 import {createMapEditor} from './map-editor.mjs';
+import {createImageMaterials} from './image-materials-ui.mjs';
 'use strict';
 const C=window.KeeperCore, W=window.KeeperPdfWorkspace, STORAGE_KEY='keeper-desk-demo-v1';
 const D=window.keeperDesktop, desktop=D.mode!=='server'||D.localFirst;
-let AI,Arrangement,MapEditor,Descriptions;
-let state=C.sample(), searchTerm='', storageOkay=true, activeModal=null, previousFocus=null, exportAudience='player', toastTimer;
+let AI,Arrangement,MapEditor,Descriptions,Materials;
+let state=C.sample(), searchTerm='', storageOkay=true, activeModal=null, previousFocus=null, toastTimer;
 try{const saved=window.KeeperDesktopInitialState||JSON.parse(localStorage.getItem(STORAGE_KEY));if(C.validateSaved(saved)){if(saved.kind==='sample'&&saved.sampleId!=='lightless-beacon-v1'){localStorage.setItem('keeper-desk-previous-sample-v1',JSON.stringify(saved));state=C.sample();localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}else state=saved;}}catch{storageOkay=false;}
 const $=s=>document.querySelector(s);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -20,6 +21,8 @@ const paths={
  clue:'M10 15a6 6 0 1 1 5-5 M14 14l7 7 M17 17l2-2 M9 6v4h3',
  map:'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16',
  clock:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M12 6v6l4 2',
+ image:'M4 4h16v16H4z M4 16l5-5 4 4 3-3 4 4 M15 8h.01',
+ copy:'M8 8h12v12H8z M16 4H4v12',
  check:'M5 12l4 4L19 6',
  arrow:'M4 12h16 M14 6l6 6-6 6',
  chevron:'M9 5l7 7-7 7',
@@ -57,8 +60,8 @@ function render(){
   if(state.view==='descriptions'){state.view='facts';state.wall='descriptions';}
   MapEditor?.beforeRender();
   C.ensureGroups(state);
-  $('#app').innerHTML=`<div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">${icon('book')}</div><div class="brand-title">KP 备团台</div></div>${btn('desktop-library',icon('book')+' 模组书库','ghost desktop-library-button')}${nav('overview','概览','grid')}${nav('source','模组资料','book')}${nav('facts','事实核对','list',facts().length)}<div class="nav-divider"></div>${nav('player','玩家材料','eye')}${nav('notes','KP 手记','edit')}<div class="sidebar-bottom">${btn('desktop-settings',icon('settings')+' 应用设置','ghost')}${btn('tutorial-start',icon('help')+' 新手教程','ghost','title="新手教程"')}</div></aside><main class="main"><header class="topbar"><div class="breadcrumbs"><strong>${esc(state.title)}</strong></div><div class="top-actions"><span class="save-state">${storageStatus()}</span>${!['facts','source'].includes(state.view)?btn('ai-open','AI 提取','ghost small'):''}<button class="icon-button" data-action="settings" title="模组设置" aria-label="模组设置">${icon('settings')}</button></div></header><div class="content">${pageContent()}</div></main></div>`;
-  window.KeeperDesktopUI?.paint();AI?.paint();Arrangement?.paint();MapEditor?.paint();
+  $('#app').innerHTML=`<div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">${icon('book')}</div><div class="brand-title">KP 备团台</div></div>${btn('desktop-library',icon('book')+' 模组书库','ghost desktop-library-button')}${nav('overview','概览','grid')}${nav('source','模组资料','book')}${nav('facts','事实核对','list',facts().length)}<div class="nav-divider"></div>${nav('player','图片材料','image')}${nav('notes','KP 手记','edit')}<div class="sidebar-bottom">${btn('desktop-settings',icon('settings')+' 应用设置','ghost')}${btn('tutorial-start',icon('help')+' 新手教程','ghost','title="新手教程"')}</div></aside><main class="main"><header class="topbar"><div class="breadcrumbs"><strong>${esc(state.title)}</strong></div><div class="top-actions"><span class="save-state">${storageStatus()}</span>${!['facts','source'].includes(state.view)?btn('ai-open','AI 提取','ghost small'):''}<button class="icon-button" data-action="settings" title="模组设置" aria-label="模组设置">${icon('settings')}</button></div></header><div class="content">${pageContent()}</div></main></div>`;
+  window.KeeperDesktopUI?.paint();AI?.paint();Arrangement?.paint();MapEditor?.paint();Materials?.paint();
   if(state.view==='source'&&state.pdf)W.mount();
 }
 function heading(title,sub,button=''){return `<div class="page-heading"><h1>${title}</h1>${button}</div>`;}
@@ -76,12 +79,11 @@ function evidencePanel(){const wall=currentWall(),list=wallFacts(),ranks=wallSta
 function evidenceCard(f,i,rank){const seed=[...f.id].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,7);const source=C.sourceLabel(state,f);return `<article class="evidence-card mosaic-tile tone-${seed%4} shape-${i%7} ${f.approved?'is-confirmed':''}" data-evidence-id="${f.id}" style="--wall-stack:${rank}"><div class="evidence-paper"><button class="evidence-title" data-action="peek" data-id="${f.id}" aria-expanded="false" aria-controls="detail-${f.id}">${esc(f.title)}</button><div class="evidence-details" id="detail-${f.id}"><div class="detail-meta"><span>${C.natureLabel(f.nature)}${f.category==='npc'?' · '+K.types[K.type(f)]:''}</span><span>${f.approved?'已确认':'待确认'}</span></div>${factDetailsHtml(f,esc,`<p class="evidence-text">${esc(f.text)}</p>`)}<div class="evidence-card-footer"><button class="source-button" data-action="source" data-id="${f.id}">${icon('book')} ${source}</button><div class="button-group"><button class="icon-button" data-action="edit" data-id="${f.id}" aria-label="编辑 ${esc(f.title)}">${icon('edit')}</button><button class="icon-button" data-action="delete-fact" data-id="${f.id}" aria-label="删除 ${esc(f.title)}" title="删除卡片">${icon('close')}</button><button class="approve-button" data-action="approve" data-id="${f.id}" aria-pressed="${f.approved}">${icon(f.approved?'check':'plus')}${f.approved?'已确认':'确认'}</button></div></div></div></div></article>`;}
 function refreshEvidencePanel(){const panel=$('#evidence-panel');if(panel){panel.innerHTML=evidencePanel();Arrangement?.paint();}}
 function sourcesPage(){if(state.pdf)return heading('模组资料','',btn('import',icon('upload')+' 导入文件'))+'<div class="pdf-status-note"><span>'+esc(state.sourceName)+' · '+state.pdf.pageCount+' 页</span></div><div id="pdf-workspace"></div>'; return `${heading('模组资料','',btn('import',icon('upload')+' 导入文件'))}<div class="source-summary"><span>${esc(state.sourceName)}</span>${state.author?'<span>'+esc(state.author)+'</span>':''}<span>${state.blocks.length} 条出处</span></div><div class="source-link-actions">${state.sourceName.toLowerCase().endsWith('.pdf')?btn('pdf-attach','关联原 PDF','secondary small'):''}</div><section class="panel">${state.blocks.map(b=>`<div class="source-list-row"><div><strong>${b.page?'PDF 第 '+b.page+' 页':'§'+String(b.number).padStart(2,'0')}　${esc(b.title)}</strong><p>${esc(b.text.slice(0,90))}${b.text.length>90?'…':''}</p></div>${btn('block',icon('book')+' 查看','ghost',`data-id="${b.id}"`)}</div>`).join('')}</section>`;}
-function playerPage(){const list=facts().filter(f=>f.approved);return `${heading('玩家材料','只有你逐条批准的内容，才会进入玩家材料。',btn('player-export',icon('eye')+' 预览玩家材料','',C.playerFacts(state).length?'':'disabled'))}<div class="notice">${icon('lock')}请选择可公开的完整条目，并检查标题和正文。原文出处、KP 手记与其他未批准内容不会进入玩家导出文件。</div><div class="section-title"><h2>已批准 ${C.playerFacts(state).length} 条</h2><span class="muted">只列出已确认的事实</span></div>${list.length?`<div class="panel"><div class="panel-body">${list.map(f=>`<label class="player-select"><input type="checkbox" data-player="${f.id}" ${f.playerApproved?'checked':''}><div><strong>${esc(f.title)}</strong>${f.publicCandidate?'<span class="badge">示例开场候选</span>':'<span class="badge gold">请检查剧透</span>'}<p>${esc(f.text)}</p></div></label>`).join('')}</div></div>`:`<div class="empty">${icon('eye')}<h2>先确认，再分享</h2><p>先在事实核对中确认内容，再逐条批准给玩家。</p>${btn('start','前往事实核对')}</div>`}`;}
 const manualWeb=window.keeperDesktop.mode==='server'&&!window.keeperDesktop.localFirst;
 function notesPage(){return `${heading('KP 手记',manualWeb?'记下你的改编、节奏和待查事项。':'记下你的改编、节奏和待查事项。手记自动保存在本机。')}<div class="two-col"><section class="panel"><div class="panel-header"><h2>手记</h2>${manualWeb?btn('manual-save','保存','secondary small'):'<span class="badge gray">自动保存</span>'}</div><div class="panel-body"><textarea class="notes" id="kp-notes" placeholder="待查规则：…\n改编记录：…\n节奏安排：…" aria-label="KP 手记">${esc(state.notes)}</textarea></div></section><section class="panel"><div class="panel-header"><h2>检查清单</h2></div><div class="panel-body">${checklistHtml()}</div></section></div>`;}
 function checklistHtml(){return `<ul class="check-list">${['关键线索是否都有获得方式？','时间与触发条件是否明确？','哪些规则还需要查阅？','玩家是否了解题材与暂停信号？','是否有未确认的事实或改编？'].map(t=>`<li>${icon('check')}${t}</li>`).join('')}</ul>`;}
 function aiTools(){return '<div class="ai-tools">'+btn('ai-open',icon('spark')+' 提取事实')+btn('ai-history','提取记录','ghost')+'</div>';}
-function pageContent(){return (['overview','player'].includes(state.view)?groupPicker():'')+(state.view==='source'?aiTools():'')+({overview,facts:factsPage,source:sourcesPage,player:playerPage,notes:notesPage}[state.view]||overview)();}
+function pageContent(){return (state.view==='overview'?groupPicker():'')+(state.view==='source'?aiTools():'')+({overview,facts:factsPage,source:sourcesPage,player:Materials.page,notes:notesPage}[state.view]||overview)();}
 function navigate(view){if(W.isBusy()){toast('PDF 正在处理，请先完成或取消。');return;}state.view=view;if(view==='facts')state.step=Math.max(1,state.step);save();render();window.scrollTo(0,0);}
 function modal(title,body,actions='',wide=false){MapEditor?.cancelGesture();Arrangement?.stop();previousFocus=document.activeElement;activeModal=title;$('#overlay').innerHTML=`<div class="overlay-backdrop"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">${title}</h2></div><button class="icon-button" data-action="close" aria-label="关闭">${icon('close')}</button></div><div class="modal-body">${body}</div>${actions?'<div class="modal-actions">'+actions+'</div>':''}</section></div>`;layoutCardEditor();document.body.style.overflow='hidden';$('#app').inert=true;setTimeout(()=>$('#overlay button, #overlay input, #overlay textarea')?.focus(),0);}
 function layoutCardEditor(){
@@ -114,9 +116,6 @@ function addCustomFact(fields) {
   state.pendingOnly=false;
   searchTerm='';
 }
-function exportDialog(){if(!C.playerFacts(state).length){toast('请先批准玩家可见的条目。');return;}exportAudience='player';modal('预览玩家材料',`<div class="notice">${icon('eye')}请检查标题与正文是否包含剧透。这里只导出你批准的条目。</div><pre class="preview-text">${esc(C.markdown(state,'player'))}</pre><p class="muted">PDF 使用打印窗口中的“另存为 PDF”。</p>`,btn('download-md',icon('download')+' 下载 Markdown')+btn('print',icon('print')+' 打印 / PDF',''),true);}
-function download(text,name,type='text/markdown;charset=utf-8'){const url=URL.createObjectURL(new Blob([text],{type})),a=document.createElement('a');a.href=url;a.download=name.replace(/[<>:"/\\|?*]/g,'_');a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function printExport(){const md=C.markdown(state,exportAudience);$('#print-sheet').innerHTML=md.split('\n').map(line=>{if(line.startsWith('### '))return '<h3>'+esc(line.slice(4))+'</h3>';if(line.startsWith('## '))return '<h2>'+esc(line.slice(3))+'</h2>';if(line.startsWith('# '))return '<h1>'+esc(line.slice(2))+'</h1>';return esc(line)+'\n';}).join('');const title=document.title;document.title=state.title+' · '+'玩家材料';window.print();document.title=title;}
 function helpDialog(){modal('使用说明','<ol><li>导入 PDF，提取文字并校对扫描页。</li><li>点击“提取事实”，选择原文范围，由 AI 整理草稿。</li><li>核对引用，选择加入证据墙；悬停卡片查看详情。</li><li>切换提取记录，分别核对真相、人物、场景、线索和时间线。</li><li>在场景地图与描述墙中整理带团资料。</li></ol>',btn('close','关闭'));}
 
 const actions={
@@ -149,9 +148,6 @@ const actions={
  'edit':editDialog,
  'save-edit':id=>{const title=$('#edit-title').value.trim(),text=$('#edit-text').value.trim();if(!title||!text){toast('标题和内容都需要填写。');return;}const layer=readLayer($('#edit-layer')),f=state.facts.find(f=>f.id===id);if(!f)return;const changed=JSON.stringify(editValues())!==$('#edit-title').dataset.originalFields;if(changed)C.edit(state,id,{title,text,category:$('#edit-category').value,nature:$('#edit-nature').value,character_type:$('#edit-character').value,stats:K.parseStats($('#edit-stats').value)});if(cardLayer(f)!==layer)f.layer=layer;save();closeModal();render();toast(changed?'修改已保存，请重新确认这条资料。':'卡片设置已保存。');},
  'filter':id=>{state.filter=id;save();render();},
- 'player-export':()=>exportDialog('player'),
- 'download-md':()=>{try{download(C.markdown(state,exportAudience),state.title+'_'+'玩家材料'+'.md');toast('文件已下载。');}catch(err){toast(err.message);}},
- 'print':printExport,
  'checklist':()=>{const unknown=facts().filter(f=>f.nature==='unknown');modal('开团前检查',checklistHtml()+(unknown.length?'<div style="margin-top:20px"><h3>模组中仍待确定</h3>'+unknown.map(f=>'<p class="muted" style="font-size:12px;margin-top:8px">'+esc(f.text)+'</p>').join('')+'</div>':''),btn('close','知道了',''));},
  'settings':()=>modal('模组设置',`<div class="form-row"><label for="project-title">模组名称</label><input id="project-title" value="${esc(state.title)}" maxlength="80"></div><div class="form-pair"><div class="form-row"><label for="project-players">调查员人数</label><input id="project-players" value="${esc(state.players)}" maxlength="30"></div><div class="form-row"><label for="project-duration">预计时长</label><input id="project-duration" value="${esc(state.duration)}" maxlength="30"></div></div><p class="muted" style="font-size:11px">${manualWeb?'修改后请点击页面右上角「保存」。':'模组自动保存到本机。'}可在模组书库备份、恢复和查看历史版本。</p>`,(C.hasSample?btn('sample-reset','重置为示例'):'')+btn('save-settings','保存设置','')),
  'save-settings':()=>{const title=$('#project-title').value.trim();if(!title){toast('请填写模组名称。');return;}state.title=title;state.players=$('#project-players').value.trim()||'未设置';state.duration=$('#project-duration').value.trim()||'未设置';save();closeModal();render();toast(manualWeb?'模组设置已修改，点击右上角保存。':'模组设置已保存。');},
@@ -167,6 +163,8 @@ Object.assign(actions,W.actions);
 AI=createAiWorkspace({getState:()=>state,pdf:W,modal,close:closeModal,navigate,toast,btn,save});
 Object.assign(actions,AI.actions);
 Descriptions=createDescriptions({C,addFact:addCustomFact,getState:()=>state,esc,btn,icon,save,render,modal,close:closeModal,toast});Object.assign(actions,Descriptions.actions);
+Materials=createImageMaterials({getState:()=>state,modalOpen:()=>!!activeModal,esc,btn,icon,save,render,modal,close:closeModal,toast},D);
+Object.assign(actions,Materials.actions);
 MapEditor=createMapEditor({getState:()=>state,C,esc,save,render,modal,close:closeModal,toast,source:sourceDrawer,edit:editDialog,editDescription:Descriptions.edit});
 Arrangement=createWallArrangement({
  getContext:()=>state.view==='facts'&&currentWall()!=='descriptions'&&!activeModal?JSON.stringify([state._projectId,C.activeGroup(state),currentWall()]):null,
@@ -178,7 +176,7 @@ document.addEventListener('click',async event=>{
   if(event.target.classList.contains('overlay-backdrop'))closeModal();
 });
 document.addEventListener('input',event=>{if(event.target.id==='fact-search'){searchTerm=event.target.value;refreshEvidencePanel();}if(event.target.id==='kp-notes'){state.notes=event.target.value;save();}});
-document.addEventListener('change',event=>{if(event.target.id==='edit-category'){const prefix=event.target.id.split('-')[0];$('#'+prefix+'-character-fields').hidden=event.target.value!=='npc';}if(event.target.id==='pending-only'){state.pendingOnly=event.target.checked;save();refreshEvidencePanel();}if(event.target.id==='extraction-group'){C.selectGroup(state,event.target.value);searchTerm='';state.pendingOnly=false;save();render();}const id=event.target.dataset.player;if(id){const f=state.facts.find(f=>f.id===id);if(f){f.playerApproved=event.target.checked&&f.approved;save();render();toast(f.playerApproved?'已批准此完整条目给玩家。':'已撤销玩家公开批准。');}}});
+document.addEventListener('change',event=>{if(event.target.id==='edit-category'){const prefix=event.target.id.split('-')[0];$('#'+prefix+'-character-fields').hidden=event.target.value!=='npc';}if(event.target.id==='pending-only'){state.pendingOnly=event.target.checked;save();refreshEvidencePanel();}if(event.target.id==='extraction-group'){C.selectGroup(state,event.target.value);searchTerm='';state.pendingOnly=false;save();render();}});
 $('#file-input').addEventListener('change',async event=>{await readFile(event.target.files[0]);event.target.value='';});
 document.addEventListener('dragover',event=>{if(event.target.closest('#dropzone')){event.preventDefault();}});
 document.addEventListener('drop',event=>{if(event.target.closest('#dropzone')){event.preventDefault();readFile(event.dataTransfer.files[0]);}});

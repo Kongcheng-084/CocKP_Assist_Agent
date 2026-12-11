@@ -6,13 +6,14 @@ function equal(a,b){
   return keys.length===Object.keys(b).length&&keys.every(key=>Object.hasOwn(b,key)&&equal(a[key],b[key]));
 }
 const transient=new Set(['view','wall','filter','pendingOnly','characterFilter','activeExtractionId','step']);
-const special=new Set(['facts','descriptions','updatedAt','revision','_editTrail',...transient]);
+const special=new Set(['facts','descriptions','imageMaterials','updatedAt','revision','_editTrail',...transient]);
 function entries(state){
   const units=new Map();
   for(const [key,value] of Object.entries(state)){
     if(!special.has(key))units.set('field:'+key,value);
   }
   for(const desc of state.descriptions||[])units.set('description:'+desc.id,desc);
+  for(const material of state.imageMaterials||[])units.set('material:'+material.id,material);
   const ids=new Set();
   for(const fact of state.facts){
     if(ids.has(fact.id)){units.set('collection:facts',state.facts);return units;}
@@ -113,6 +114,7 @@ export function merge(base,mine,cloud,choices=new Map()){
   const a=entries(base),b=entries(mine),c=entries(cloud),conflicts=[],copies=[];
   let state={...cloud,facts:[],_editTrail:combineTrail(cloud,mine)};
   if(mine.descriptions||cloud.descriptions||base.descriptions)state.descriptions=[];
+  if(mine.imageMaterials||cloud.imageMaterials||base.imageMaterials)state.imageMaterials=[];
   for(const key of transient)if(Object.hasOwn(mine,key))state[key]=mine[key];
   // Keep the established display order. Locally added cards follow the existing cards.
   for(const key of new Set([...c.keys(),...b.keys(),...a.keys()])){
@@ -125,6 +127,7 @@ export function merge(base,mine,cloud,choices=new Map()){
     if(copy&&before&&Boolean(local)!==Boolean(remote))copies.push([key,{...(local||remote),id:copy}]);
     if(key.startsWith('card:')){if(value!==undefined)state.facts.push(value);}
     else if(key.startsWith('description:')){if(value!==undefined)state.descriptions.push(value);}
+    else if(key.startsWith('material:')){if(value!==undefined)state.imageMaterials.push(value);}
     else if(value===undefined)delete state[key.slice(6)];
     else Object.defineProperty(state,key.slice(6),{value,enumerable:true,configurable:true,writable:true});
   }
@@ -176,19 +179,19 @@ export function replay(sent,working,saved){
   return merge(sent,working,saved,new Map(plan.conflicts.map(c=>[c.key,'mine']))).state;
 }
 const relatedFields=new Set(['maps','wallOrders','pdf','blocks','aiGroups','aiRuns','packs','pack','legacyPack','_pdfScope']);
-const cardUnit=key=>key.startsWith('card:')||key.startsWith('description:');
-const linkedUnit=key=>cardUnit(key)||relatedFields.has(key.slice(6));
+const collectionUnit=key=>key.startsWith('card:')||key.startsWith('description:')||key.startsWith('material:');
+const linkedUnit=key=>collectionUnit(key)||relatedFields.has(key.slice(6));
 
 function overlay(target,source,units){
   const result={...target};
   const values=entries(source);
   for(const key of units){
-    if(cardUnit(key))continue;
+    if(collectionUnit(key))continue;
     const field=key.slice(6);
     if(values.has(key))Object.defineProperty(result,field,{value:values.get(key),enumerable:true,configurable:true,writable:true});
     else delete result[field];
   }
-  for(const [field,prefix] of [['facts','card:'],['descriptions','description:']]){
+  for(const [field,prefix] of [['facts','card:'],['descriptions','description:'],['imageMaterials','material:']]){
     const affected=units.filter(key=>key.startsWith(prefix));
     if(!affected.length)continue;
     const cards=new Map((target[field]||[]).map(card=>[prefix+card.id,card]));

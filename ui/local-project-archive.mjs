@@ -1,5 +1,5 @@
 import {LocalDB} from './local-db.mjs';
-import {mapAssets} from './map-core.mjs';
+import {projectImageAssets} from './image-materials.mjs';
 
 const megabyte=1024*1024;
 const archiveUrl='/_keeper-local/';
@@ -27,13 +27,13 @@ export async function backupLocalProject(db,state,pages,{expectedPages=[],jobs=[
     for(const page of needed)if(!pageNumbers.has(page))missing.push('PDF 第 '+page+' 页的校对记录');
   }
   const id=state._projectId;
-  for(const asset of mapAssets(state)){
+  for(const asset of projectImageAssets(state)){
     const record=await db.get('image:'+id+':'+asset);
     const bytes=await readAsset(record,'/api/map/'+id+'/'+asset);
     if(bytes)mapImages.push({id:asset,base64:bytes.toBase64()});
-    else missing.push('地图底图 '+asset.slice(0,8));
+    else missing.push('图片 '+asset.slice(0,8));
   }
-  if(missing.length)throw Error('本机缺少 '+missing.join('、')+'。联网打开相应 PDF 或地图后再备份。');
+  if(missing.length)throw Error('本机缺少 '+missing.join('、')+'。联网打开相应 PDF、地图或图片材料后再备份。');
   const extractionJobs=jobs.filter(job=>job.projectId===id&&job.documentId===(state.pdf?.id||null));
   const response=await codec('pack',JSON.stringify({state,document,pages,mapImages,extractionJobs}));
   return response.blob();

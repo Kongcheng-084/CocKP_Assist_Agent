@@ -1,7 +1,7 @@
 import {saveMerged,saveMergedPage,replay} from './project-merge.mjs';
 import {chooseVersions} from './version-dialog.mjs';
 import {LocalDB} from './local-db.mjs';
-import {mapAssets} from './map-core.mjs';
+import {projectImageAssets} from './image-materials.mjs';
 import {backupLocalProject,restoreLocalProject} from './local-project-archive.mjs';
 const clone=v=>structuredClone(v),hash=async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',value))].map(n=>n.toString(16).padStart(2,'0')).join('');
 const pagePrefix=state=>state.pdf?'page:'+(state._pdfScope||state._projectId)+':'+state.pdf.id+':':null;
@@ -9,7 +9,7 @@ function belongsTo(state,key){
   if(!state)return false;
   const prefix=pagePrefix(state);
   return key==='project:'+state._projectId||!!prefix&&(key.startsWith(prefix)||key==='document:'+state.pdf.id)||
-    key.startsWith('image:'+state._projectId+':')&&mapAssets(state).includes(key.split(':').at(-1));
+    key.startsWith('image:'+state._projectId+':')&&projectImageAssets(state).includes(key.split(':').at(-1));
 }
 export function localFirst(base,{authorize,request,activate,download,pick,db=new LocalDB()}){
   const D={...base,localFirst:true},changed=new Set();

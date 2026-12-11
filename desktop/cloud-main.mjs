@@ -62,7 +62,10 @@ export async function startCloudClient(){
   const clientSession=session.fromPartition('persist:keeper-cloud');await clientSession.setProxy({mode:'direct'});
   const content=new LocalContent({ui:path.join(directory,'..','ui'),root:path.join(app.getPath('userData'),'local-files'),legacy:path.join(app.getPath('appData'),'KeeperPrepDesk'),origin:connection.origin,network:async request=>{if(!online)await connection.connect();const headers=new Headers(request.headers);if(request.method==='POST')headers.set('Origin',connection.origin);return clientSession.fetch(request.url,{method:request.method,headers,body:['GET','HEAD'].includes(request.method)?undefined:await request.arrayBuffer(),bypassCustomProtocolHandlers:true,credentials:'include',signal:request.signal});}});
   clientSession.protocol.handle('http',request=>content.serve(request));
-  clientSession.setPermissionRequestHandler((_w,_p,cb)=>cb(false));clientSession.setPermissionCheckHandler(()=>false);
+  clientSession.setPermissionRequestHandler((_w,permission,callback,details)=>
+    callback(permission==='clipboard-sanitized-write'&&details.isMainFrame&&isCloud(details.requestingUrl)));
+  clientSession.setPermissionCheckHandler((_w,permission,origin,details)=>
+    permission==='clipboard-sanitized-write'&&details.isMainFrame&&isCloud(origin));
   clientSession.webRequest.onBeforeRequest((details,cb)=>{let allowed=false;try{const u=new URL(details.url);allowed=isAllowed(details.url)||['blob:','data:','devtools:'].includes(u.protocol);}catch{}cb({cancel:!allowed});});
   win=new BrowserWindow({width:1320,height:900,minWidth:820,minHeight:620,show:false,title:'KP 备团台 · 云端',backgroundColor:'#f8f4ee',icon:path.join(directory,'icon.png'),autoHideMenuBar:true,webPreferences:{session:clientSession,contextIsolation:true,nodeIntegration:false,sandbox:true,webSecurity:true}});
   win.webContents.setWindowOpenHandler(({url})=>{if(url===tutorialStart&&isCloud(win.webContents.getURL())){void showTutorial(win);return {action:'deny'};}try{const u=new URL(url);if(u.protocol==='https:'&&external.has(u.hostname))shell.openExternal(url);}catch{}return {action:'deny'};});

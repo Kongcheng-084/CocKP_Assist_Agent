@@ -1,5 +1,5 @@
 import {modified} from './project-merge.mjs';
-const labels={details:'分类、来源和其他属性',review:'审核与玩家可见性',layer:'叠放高度',title:'标题',text:'正文',notes:'KP 手记',approved:'已确认',playerApproved:'允许玩家查看',category:'类别',sources:'来源',maps:'地图',descriptions:'描述',wallOrders:'卡片排列',players:'调查员',duration:'时长',blocks:'原文段落',packs:'玩家材料',pack:'当前玩家材料'};
+const labels={details:'分类、来源和其他属性',review:'审核与玩家可见性',layer:'叠放高度',title:'标题',text:'正文',notes:'KP 手记',approved:'已确认',playerApproved:'允许玩家查看',category:'类别',kind:'分类',assetId:'图片编号',width:'图片宽度',height:'图片高度',createdAt:'添加时间',sources:'来源',maps:'地图',descriptions:'描述',wallOrders:'卡片排列',players:'调查员',duration:'时长',blocks:'原文段落',packs:'玩家材料',pack:'当前玩家材料'};
 function element(tag,text){
   const node=document.createElement(tag);
   if(text!==undefined)node.textContent=text;

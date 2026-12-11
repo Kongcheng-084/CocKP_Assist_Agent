@@ -1,5 +1,6 @@
 import {validDescriptions} from '../ui/descriptions.mjs';
-import {validMapState,mapAssets} from '../ui/map-core.mjs';
+import {validMapState} from '../ui/map-core.mjs';
+import {projectImageAssets,validImageMaterials} from '../ui/image-materials.mjs';
 import {checkedPng} from './map-assets.mjs';
 import {validReviewStep} from '../ui/review-plan.mjs';
 import {validFocus} from '../ui/extraction-recovery.mjs';
@@ -13,7 +14,7 @@ const validFact=f=>f&&validId(f.id)&&(f.layer===undefined||Number.isSafeInteger(
 const validGroupId=id=>id==='manual'||UUID.test(id);
 const validWallOrders=s=>s.wallOrders===undefined||s.wallOrders&&typeof s.wallOrders==='object'&&!Array.isArray(s.wallOrders)&&Object.entries(s.wallOrders).every(([group,walls])=>validGroupId(group)&&walls&&typeof walls==='object'&&!Array.isArray(walls)&&Object.entries(walls).every(([wall,ids])=>['truth','npc','scene','clue','timeline'].includes(wall)&&Array.isArray(ids)&&ids.length<=50000&&ids.every(validId)&&new Set(ids).size===ids.length));
 const validGroups=s=>(s.aiGroups===undefined||Array.isArray(s.aiGroups)&&s.aiGroups.every(g=>g&&UUID.test(g.id)&&(!g.at||typeof g.at==='string')&&(!g.model||typeof g.model==='string')&&(!g.providerName||typeof g.providerName==='string')))&&(s.activeExtractionId===undefined||validGroupId(s.activeExtractionId))&&(s.packs===undefined||s.packs&&typeof s.packs==='object'&&!Array.isArray(s.packs)&&Object.entries(s.packs).every(([id,p])=>validGroupId(id)&&p?.groupId===id&&Array.isArray(p.facts)&&p.facts.every(f=>validFact(f)&&(f.aiRunId||'manual')===id)));
-export function projectValid(s){return s&&s.version===1&&typeof s.title==='string'&&s.title.length<=160&&typeof s.notes==='string'&&Array.isArray(s.blocks)&&Array.isArray(s.facts)&&s.blocks.every(b=>b&&validId(b.id)&&typeof b.text==='string')&&s.facts.every(validFact)&&validGroups(s)&&validWallOrders(s)&&validMapState(s.maps)&&validDescriptions(s.descriptions)&&(!s.pack||Array.isArray(s.pack.facts)&&s.pack.facts.every(validFact))&&(!s.pdf||HASH.test(s.pdf.id)&&Number.isInteger(s.pdf.pageCount)&&s.pdf.pageCount>=1&&s.pdf.pageCount<=200)&&(!s.aiRuns||Array.isArray(s.aiRuns)&&s.aiRuns.every(r=>r&&UUID.test(r.id)&&r.result&&Array.isArray(r.result.facts)&&Array.isArray(r.result.issues)&&r.input&&Array.isArray(r.input.blocks)));}
+export function projectValid(s){return s&&s.version===1&&typeof s.title==='string'&&s.title.length<=160&&typeof s.notes==='string'&&Array.isArray(s.blocks)&&Array.isArray(s.facts)&&s.blocks.every(b=>b&&validId(b.id)&&typeof b.text==='string')&&s.facts.every(validFact)&&validGroups(s)&&validWallOrders(s)&&validMapState(s.maps)&&validDescriptions(s.descriptions)&&validImageMaterials(s.imageMaterials)&&(!s.pack||Array.isArray(s.pack.facts)&&s.pack.facts.every(validFact))&&(!s.pdf||HASH.test(s.pdf.id)&&Number.isInteger(s.pdf.pageCount)&&s.pdf.pageCount>=1&&s.pdf.pageCount<=200)&&(!s.aiRuns||Array.isArray(s.aiRuns)&&s.aiRuns.every(r=>r&&UUID.test(r.id)&&r.result&&Array.isArray(r.result.facts)&&Array.isArray(r.result.issues)&&r.input&&Array.isArray(r.input.blocks)));}
 export function projectId(id){if(typeof id!=='string'||!UUID.test(id))throw new Error('项目编号无效。');return id;}
 export function documentId(id){if(typeof id!=='string'||!HASH.test(id))throw new Error('PDF 编号无效。');return id;}
 export async function readJson(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch(e){if(e.code==='ENOENT'&&arguments.length>1)return fallback;throw new Error('资料文件无法读取，请从备份恢复：'+path.basename(file));}}
@@ -46,7 +47,7 @@ export class Store{
  async mapAssetGet(id,assetId){projectId(id);documentId(assetId);const bytes=await fs.readFile(path.join(this.root,'projects',id,'map-assets',assetId+'.png'));const image=checkedPng(bytes);if(image.id!==assetId)throw Error('底图校验失败，请从备份恢复。');return new Uint8Array(bytes);}
  async backup(id,override){await this.queue;const stored=await this.load(id);if(override&&(!projectValid(override)||override._projectId!==id))throw new Error('草稿的项目编号或资料格式无效。');const state=override||stored;let document=null,pages=[];if(state.pdf){const doc=await this.pdfGet('documents',state.pdf.id);if(!doc)throw new Error('原 PDF 缺失，请先关联原文件再备份。');const {bytes,...meta}=doc;document={...meta,base64:Buffer.from(bytes).toString('base64')};for(let p=1;p<=doc.pageCount;p++){const page=await this.pdfGet('pages',doc.id+':'+p,state._pdfScope||id);if(page)pages.push(page);}}
   const extractionJobs=[];const folder=path.join(this.root,'extraction-jobs');let files=[];try{files=await fs.readdir(folder);}catch(e){if(e.code!=='ENOENT')throw e;}for(const name of files){if(!/^[a-f0-9-]{36}\.json$/.test(name))continue;const j=await readJson(path.join(folder,name));if(j.projectId===id)extractionJobs.push(taskSnapshot(j));}
-  const mapImages=[];for(const assetId of mapAssets(state)){const bytes=await this.mapAssetGet(id,assetId);mapImages.push({id:assetId,base64:Buffer.from(bytes).toString('base64')});}
+  const mapImages=[];for(const assetId of projectImageAssets(state)){const bytes=await this.mapAssetGet(id,assetId);mapImages.push({id:assetId,base64:Buffer.from(bytes).toString('base64')});}
   return packProject({state,document,pages,mapImages,extractionJobs});
  }
  async importBackup(bytes,options){
@@ -77,16 +78,16 @@ export function packProject({state,document,pages,mapImages,extractionJobs=[]}){
 
 export function unpackProject(bytes,{keepTitle=false}={}){
  if(bytes.length>100*1024*1024)throw new Error('备份文件过大。');let data;try{data=JSON.parse(gunzipSync(bytes,{maxOutputLength:160*1024*1024}));}catch{throw new Error('无法读取此备份文件。');}if(data.format!=='keeper-project'||data.version!==1||!projectValid(data.state)||!Array.isArray(data.pages)||data.pages.length>200)throw new Error('备份格式不受支持。');
- if(data.mapImages!==undefined&&(!Array.isArray(data.mapImages)||data.mapImages.length>1000))throw Error('备份中的地图底图无效。');
+ if(data.mapImages!==undefined&&(!Array.isArray(data.mapImages)||data.mapImages.length>1000))throw Error('备份中的图片无效。');
  const images=new Set();
  let imageSize=0;
  for(const entry of data.mapImages||[]){
    const image=checkedPng(Buffer.from(entry.base64||'','base64'));
-   if(image.id!==entry.id||images.has(image.id))throw Error('备份中的地图底图不一致。');
+   if(image.id!==entry.id||images.has(image.id))throw Error('备份中的图片不一致。');
    imageSize+=image.bytes.length;images.add(image.id);
  }
- if(imageSize>80*1024*1024)throw Error('备份中的地图底图过大。');
- for(const assetId of mapAssets(data.state))if(!images.has(assetId))throw Error('备份缺少地图底图。');
+ if(imageSize>80*1024*1024)throw Error('备份中的图片过大。');
+ for(const assetId of projectImageAssets(data.state))if(!images.has(assetId))throw Error('备份缺少地图底图或图片材料。');
  if(data.extractionJobs!==undefined&&(!Array.isArray(data.extractionJobs)))throw new Error('备份中的提取任务无效。');
  const taskCopies=(data.extractionJobs||[]).map(taskSnapshot);for(const j of taskCopies){projectId(j.id);if(j.projectId!==data.state._projectId||j.documentId!==(data.state.pdf?.id||null)||!['openai','deepseek'].includes(j.provider)||typeof j.model!=='string'||!/^[\w.:-]{1,100}$/.test(j.model)||!Array.isArray(j.steps)||j.steps.length>20000||j.steps.some(s=>!['overview','detail','audit','review'].includes(s.stage)||!Array.isArray(s.target_ids)||!validFocus(s,j.input.blocks)||!validReviewStep(s,j)))throw new Error('备份中的任务与原文不一致。');validateDocument(j.input);}
  const scope=crypto.randomUUID();
