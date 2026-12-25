@@ -25,6 +25,56 @@ const profile=path.join(root,'profile.json');
 await fs.writeFile(profile,JSON.stringify({host:'localhost',user:'test',sshPort:22,localPort:port,remotePort:port,instanceId}));
 process.argv.push('--cloud-profile='+profile,'--client-data-dir='+path.join(root,'client'));
 const timeout=setTimeout(()=>{console.error('Description UI timeout');app.exit(1);},40000);
+async function checkCardControls(win,js,click){
+ const press=async (key,opts={})=>js(`!document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{
+   key:${JSON.stringify(key)},bubbles:true,cancelable:true,...${JSON.stringify(opts)}
+ }))`);
+ const save=async()=>assert.ok(await press('s',{ctrlKey:true}));
+ await js('document.querySelector("[data-view=facts]").click();document.querySelector("[data-id=clue][data-action=wall]").click()');
+ await click('custom-fact');
+ await js('document.querySelector("#custom-title").value="滚动测试";document.querySelector("#custom-text").value="测试长卡片。".repeat(480)');
+ await save();
+ const id=await js('window.KeeperDesktopUI.currentState().facts.find(f=>f.title==="滚动测试").id');
+ const tile=`document.querySelector('[data-evidence-id="${id}"]')`;
+ await js(`${tile}.scrollIntoView({block:"center"});${tile}.querySelector(".evidence-title").click()`);
+ const pinned=await js(`(()=>{
+   const card=${tile},body=card.querySelector('.evidence-scroll'),paper=card.querySelector('.evidence-paper');
+   const controls=Array.from(card.querySelectorAll('[data-action=edit],[data-action=delete-fact],[data-action=approve]'));
+   const positions=()=>controls.map(b=>b.getBoundingClientRect().bottom);
+   const initial=positions(),box=paper.getBoundingClientRect();
+   body.scrollTop=body.scrollHeight;
+   return initial.length===3&&body.scrollTop>0&&box.bottom<=innerHeight&&
+     initial.every((y,i)=>y>box.bottom-35&&y<=box.bottom&&y===positions()[i]);
+ })()`);
+ assert.ok(pinned,'Long card controls must stay at the bottom');
+ const edit=()=>js(`${tile}.querySelector('[data-action=edit]').click()`);
+ await edit();
+ const origin=()=>js('(()=>{const {x,y}=document.querySelector(".card-editor").getBoundingClientRect();return [x,y]})()');
+ const [x,y]=await origin();
+ const mouse=(type,dx,dy)=>win.webContents.debugger.sendCommand('Input.dispatchMouseEvent',
+   {type,x:x+100+dx,y:y+24+dy,button:'left',buttons:type==='mouseReleased'?0:1,clickCount:1});
+ win.webContents.debugger.attach();
+ try{await mouse('mousePressed',0,0);await mouse('mouseMoved',60,50);await mouse('mouseReleased',60,50);}
+ finally{win.webContents.debugger.detach();}
+ const [mx,my]=await origin();
+ assert.ok(Math.abs(mx-x-60)<=1&&Math.abs(my-y-50)<=1,'Drag the editor by the header');
+ await click('editor-size');await click('editor-size');assert.deepEqual(await origin(),[x,y]);
+ await js('document.querySelector("#edit-text").value="不保存";document.querySelector(".overlay-backdrop").click()');
+ assert.equal(await js('document.querySelector("#edit-text").value'),'不保存');
+ await js('document.querySelector("#edit-text").focus()');
+ await press('Escape',{isComposing:true});assert.ok(await js('!!document.querySelector("#edit-text")'));
+ assert.ok(await press('Escape'));assert.ok(await js('!document.querySelector(".card-editor")'));
+ await edit();
+ assert.ok(await js('document.querySelector("#edit-text").value.startsWith("测试长卡片")'));
+ await js('document.querySelector("#edit-text").value=""');await save();
+ assert.ok(await js('!!document.querySelector("#edit-text")'));
+ await js('document.querySelector("#edit-text").value="保存测试";document.querySelector("#edit-text").focus()');
+ await save();await js('window.KeeperDesktopUI.flush()');
+ assert.equal(await js(`window.keeperDesktop.bootstrap().then(b=>b.state.facts.find(f=>f.id==="${id}").text)`),'保存测试');
+ await js(`${tile}.querySelector('[data-action=delete-fact]').click()`);await click('confirm-delete-fact');
+ await js('window.KeeperDesktopUI.flush()');
+ console.log('CARD_CONTROLS_PASSED pinnedFooter drag backdrop IME escape validation ctrlS');
+}
 async function exercise() {
  const {cloudClientReady}=await import(pathToFileURL(path.join(base,'desktop/cloud-main.mjs')));
  const {window:win}=await cloudClientReady;
@@ -34,6 +84,7 @@ async function exercise() {
  await js(`document.querySelector('#password').value=${JSON.stringify(password)};document.querySelector('#login').requestSubmit()`);
  await until(()=>js('!!document.querySelector("[data-view=facts]")'));
  assert.equal(await js('window.keeperDesktop.localFirst'),true);
+ await checkCardControls(win,js,click);
  await js(`(async()=>{await window.keeperDesktop.setKey('deepseek','synthetic-test-key-0123456789');await window.keeperDesktop.saveSettings({provider:'deepseek',model:'test-model'});})()`);
  await js('document.querySelector("[data-view=facts]").click();document.querySelector("[data-action=wall][data-id=descriptions]").click()');assert.equal(await js('!!document.querySelector("[data-view=descriptions]")'),false);assert.equal(await js('document.querySelectorAll(".wall-tab").length'),6);assert.deepEqual(await js('Array.from(document.querySelectorAll(".page-heading button"),b=>b.textContent.trim())'),['自定义事实']);
  await click('custom-fact');assert.equal(await js('document.querySelector("#custom-category").value'),'description');
@@ -60,14 +111,17 @@ async function exercise() {
  for(let i=0;i<40&&!await js('!!document.querySelector("[data-action=desc-adopt]")');i++)await pause();assert.equal(await js('document.querySelector("#custom-text").value'),'原有手写正文');assert.equal(requests.length,1);
  await click('desc-adopt');assert.equal(await js('document.querySelector("#custom-text").value'),'雨滴敲在候车室的窗上。');await click('custom-save');await js('window.KeeperDesktopUI.flush()');
  const before=await js('window.keeperDesktop.bootstrap().then(b=>b.state)');assert.equal(before.descriptions.length,1);assert.equal(before.descriptions[0].text,'雨滴敲在候车室的窗上。');
- const loaded=new Promise(r=>win.webContents.once('did-finish-load',r));await js('location.reload();void 0');await loaded;await pause();assert.ok(await js('document.querySelector(".evidence-title").textContent.includes("候车室")'));
+ const loaded=new Promise(r=>win.webContents.once('did-finish-load',r));await js('location.reload();void 0');await loaded;
+ await until(()=>js('document.querySelector(".evidence-title")?.textContent.includes("候车室")'));
  await click('peek');await pause();assert.equal(await js('getComputedStyle(document.querySelector(".evidence-details")).display'),'block');
  // Cancel must not write to an existing description.
  await click('desc-edit');await js('document.querySelector("#desc-text").value="不保存的修改";document.querySelector("#desc-text").dispatchEvent(new Event("input",{bubbles:true}))');await click('desc-cancel');assert.equal(await js('window.keeperDesktop.bootstrap().then(b=>b.state.descriptions[0].text)'),'雨滴敲在候车室的窗上。');
  const mapClick=a=>js('document.querySelector('+JSON.stringify('[data-map-action="'+a+'"]')+').click()');
  await js('document.querySelector("[data-action=wall][data-id=scene]").click();document.querySelector("[data-map-action=map]").click()');await mapClick('new');await mapClick('create-map');
  await js('document.querySelector("[data-map-action=filter][data-id=description]").click()');await mapClick('add');assert.ok(await js('document.querySelector(".map-node").textContent.includes("描述")'));assert.equal(await js('document.querySelector("[data-map-action=edit-fact]").textContent'),'编辑描述');
- await mapClick('edit-fact');await js('document.querySelector("#desc-text").value="地图上同步的完整描写";document.querySelector("#desc-text").dispatchEvent(new Event("input",{bubbles:true}))');await click('desc-save');assert.ok(await js('document.querySelector(".map-fact-text").textContent.includes("地图上同步")'));
+ await mapClick('edit-fact');await js('document.querySelector("#desc-text").value="地图上同步的完整描写";document.querySelector("#desc-text").dispatchEvent(new Event("input",{bubbles:true}))');
+ await js('document.querySelector("#desc-text").dispatchEvent(new KeyboardEvent("keydown",{key:"s",ctrlKey:true,bubbles:true,cancelable:true}))');
+ assert.ok(await js('document.querySelector(".map-fact-text").textContent.includes("地图上同步")'));
  await js('const dt=new DataTransfer(),card=document.querySelector("[data-map-fact]"),stage=document.querySelector(".map-stage"),r=stage.getBoundingClientRect();card.dispatchEvent(new DragEvent("dragstart",{bubbles:true,dataTransfer:dt}));stage.dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.x+100,clientY:r.y+100}));');assert.equal(await js('document.querySelectorAll(".map-node").length'),2);
  await mapClick('preview');await js('document.querySelector("#map-preview-search").value="候车室";document.querySelector("#map-preview-search").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("[data-map-action=locate]").click()');assert.equal(await js('document.querySelector(".map-fact-text").textContent'),'地图上同步的完整描写');assert.equal(await js('!!document.querySelector("[data-map-action=fact-source]")'),false);
  await js('window.KeeperDesktopUI.flush()');const withMap=await js('window.keeperDesktop.bootstrap().then(b=>b.state)');assert.ok(withMap.maps.manual.items[0].nodes.every(n=>n.sourceType==='description'));assert.deepEqual(withMap.facts,before.facts);

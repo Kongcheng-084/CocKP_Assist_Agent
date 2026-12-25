@@ -76,7 +76,7 @@ function factsCardsPage(){const wall=currentWall();return `<div class="wall-page
 function characterTabs(){return '<div class="character-tabs" aria-label="人物分组">'+Object.entries({all:'全部',...K.types}).map(([id,label])=>btn('character-filter',label+' · '+facts().filter(f=>f.category==='npc'&&(id==='all'||K.type(f)===id)).length,'ghost small '+((state.characterFilter||'all')===id?'active':''),'data-id="'+id+'"')).join('')+'</div>';}
 function wallFacts(){return C.orderedWallFacts(state,currentWall()).filter(f=>(currentWall()!=='npc'||!state.characterFilter||state.characterFilter==='all'||K.type(f)===state.characterFilter)&&(!state.pendingOnly||!f.approved)&&(!searchTerm||(f.title+' '+f.text).toLowerCase().includes(searchTerm.toLowerCase())));}
 function evidencePanel(){const wall=currentWall(),list=wallFacts(),ranks=wallStackRanks(facts().filter(f=>f.category===wall));return `<section class="mosaic-wall wall-${wall}" aria-label="${wallTypes[wall].name}证据墙"><div class="mosaic-grid" id="fact-list" data-count="${list.length}">${list.length?list.map((f,i)=>evidenceCard(f,i,ranks.get(f.id))).join(''):'<div class="wall-empty">无匹配条目</div>'}</div></section>`;}
-function evidenceCard(f,i,rank){const seed=[...f.id].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,7);const source=C.sourceLabel(state,f);return `<article class="evidence-card mosaic-tile tone-${seed%4} shape-${i%7} ${f.approved?'is-confirmed':''}" data-evidence-id="${f.id}" style="--wall-stack:${rank}"><div class="evidence-paper"><button class="evidence-title" data-action="peek" data-id="${f.id}" aria-expanded="false" aria-controls="detail-${f.id}">${esc(f.title)}</button><div class="evidence-details" id="detail-${f.id}"><div class="detail-meta"><span>${C.natureLabel(f.nature)}${f.category==='npc'?' · '+K.types[K.type(f)]:''}</span><span>${f.approved?'已确认':'待确认'}</span></div>${factDetailsHtml(f,esc,`<p class="evidence-text">${esc(f.text)}</p>`)}<div class="evidence-card-footer"><button class="source-button" data-action="source" data-id="${f.id}">${icon('book')} ${source}</button><div class="button-group"><button class="icon-button" data-action="edit" data-id="${f.id}" aria-label="编辑 ${esc(f.title)}">${icon('edit')}</button><button class="icon-button" data-action="delete-fact" data-id="${f.id}" aria-label="删除 ${esc(f.title)}" title="删除卡片">${icon('close')}</button><button class="approve-button" data-action="approve" data-id="${f.id}" aria-pressed="${f.approved}">${icon(f.approved?'check':'plus')}${f.approved?'已确认':'确认'}</button></div></div></div></div></article>`;}
+function evidenceCard(f,i,rank){const seed=[...f.id].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,7);const source=C.sourceLabel(state,f);return `<article class="evidence-card mosaic-tile tone-${seed%4} shape-${i%7} ${f.approved?'is-confirmed':''}" data-evidence-id="${f.id}" style="--wall-stack:${rank}"><div class="evidence-paper"><div class="evidence-scroll"><button class="evidence-title" data-action="peek" data-id="${f.id}" aria-expanded="false" aria-controls="detail-${f.id}">${esc(f.title)}</button><div class="evidence-details" id="detail-${f.id}"><div class="detail-meta"><span>${C.natureLabel(f.nature)}${f.category==='npc'?' · '+K.types[K.type(f)]:''}</span><span>${f.approved?'已确认':'待确认'}</span></div>${factDetailsHtml(f,esc,`<p class="evidence-text">${esc(f.text)}</p>`)}</div></div><div class="evidence-card-footer"><button class="source-button" data-action="source" data-id="${f.id}">${icon('book')}<span title="${esc(source)}">${esc(source)}</span></button><div class="button-group"><button class="icon-button" data-action="edit" data-id="${f.id}" aria-label="编辑 ${esc(f.title)}">${icon('edit')}</button><button class="icon-button" data-action="delete-fact" data-id="${f.id}" aria-label="删除 ${esc(f.title)}" title="删除卡片">${icon('close')}</button><button class="approve-button" data-action="approve" data-id="${f.id}" aria-pressed="${f.approved}">${icon(f.approved?'check':'plus')}${f.approved?'已确认':'确认'}</button></div></div></div></article>`;}
 function refreshEvidencePanel(){const panel=$('#evidence-panel');if(panel){panel.innerHTML=evidencePanel();Arrangement?.paint();}}
 function sourcesPage(){if(state.pdf)return heading('模组资料','',btn('import',icon('upload')+' 导入文件'))+'<div class="pdf-status-note"><span>'+esc(state.sourceName)+' · '+state.pdf.pageCount+' 页</span></div><div id="pdf-workspace"></div>'; return `${heading('模组资料','',btn('import',icon('upload')+' 导入文件'))}<div class="source-summary"><span>${esc(state.sourceName)}</span>${state.author?'<span>'+esc(state.author)+'</span>':''}<span>${state.blocks.length} 条出处</span></div><div class="source-link-actions">${state.sourceName.toLowerCase().endsWith('.pdf')?btn('pdf-attach','关联原 PDF','secondary small'):''}</div><section class="panel">${state.blocks.map(b=>`<div class="source-list-row"><div><strong>${b.page?'PDF 第 '+b.page+' 页':'§'+String(b.number).padStart(2,'0')}　${esc(b.title)}</strong><p>${esc(b.text.slice(0,90))}${b.text.length>90?'…':''}</p></div>${btn('block',icon('book')+' 查看','ghost',`data-id="${b.id}"`)}</div>`).join('')}</section>`;}
 const manualWeb=window.keeperDesktop.mode==='server'&&!window.keeperDesktop.localFirst;
@@ -86,13 +86,52 @@ function aiTools(){return '<div class="ai-tools">'+btn('ai-open',icon('spark')+'
 function pageContent(){return (state.view==='overview'?groupPicker():'')+(state.view==='source'?aiTools():'')+({overview,facts:factsPage,source:sourcesPage,player:Materials.page,notes:notesPage}[state.view]||overview)();}
 function navigate(view){if(W.isBusy()){toast('PDF 正在处理，请先完成或取消。');return;}state.view=view;if(view==='facts')state.step=Math.max(1,state.step);save();render();window.scrollTo(0,0);}
 function modal(title,body,actions='',wide=false){MapEditor?.cancelGesture();Arrangement?.stop();previousFocus=document.activeElement;activeModal=title;$('#overlay').innerHTML=`<div class="overlay-backdrop"><section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><div><h2 id="modal-title">${title}</h2></div><button class="icon-button" data-action="close" aria-label="关闭">${icon('close')}</button></div><div class="modal-body">${body}</div>${actions?'<div class="modal-actions">'+actions+'</div>':''}</section></div>`;layoutCardEditor();document.body.style.overflow='hidden';$('#app').inert=true;setTimeout(()=>$('#overlay button, #overlay input, #overlay textarea')?.focus(),0);}
+const editorSaveSelector='.modal-actions :is([data-action="save-edit"],[data-action="custom-save"],[data-action="desc-save"])';
 function layoutCardEditor(){
  const m=$('#overlay .modal'),text=m?.querySelector('#edit-text,#custom-text,#desc-text');if(!text)return;
  m.classList.add('card-editor');const body=m.querySelector('.modal-body'),container=body.querySelector('[data-description-editor]')||body,parts=[...container.children],title=container.querySelector('#edit-title,#custom-title,#desc-title')?.closest('.form-row'),row=text.closest('.form-row');
  const layout=document.createElement('div'),main=document.createElement('div'),side=document.createElement('aside');layout.className='editor-layout';main.className='editor-main';side.className='editor-sidebar';row.classList.add('editor-content');if(title)main.append(title);main.append(row);for(const el of parts)if(el!==title&&el!==row)side.append(el);layout.append(main,side);container.append(layout);
  const head=m.querySelector('.modal-head'),close=head.querySelector('[data-action=close]'),tools=document.createElement('div');tools.className='editor-header-tools';tools.innerHTML=btn('editor-size','展开编辑','ghost small','aria-pressed="false"');tools.append(close);head.append(tools);
+ enableEditorDrag(m,head);
+ const submit=m.querySelector(editorSaveSelector);
+ submit.setAttribute('aria-keyshortcuts','Control+S Meta+S');
+ submit.title='保存修改 (Ctrl+S)';
+ close.setAttribute('aria-keyshortcuts','Escape');
+ close.title='关闭 (Esc)';
  const count=document.createElement('span');count.className='editor-length';const update=()=>count.textContent=text.value.length.toLocaleString()+' 字';update();text.addEventListener('input',update);row.querySelector('label')?.append(count);
 }
+function enableEditorDrag(editor,head){
+ let drag=null;
+ const onControl=target=>target.closest('button,a,input,select,textarea,[contenteditable="true"]');
+ head.addEventListener('pointerdown',event=>{
+   if(!event.isPrimary||event.button!==0||onControl(event.target)||matchMedia('(max-width: 640px)').matches)return;
+   const box=editor.getBoundingClientRect();
+   drag={id:event.pointerId,x:event.clientX,y:event.clientY,box,
+     handle:head.querySelector('.editor-header-tools').offsetWidth+108,bar:head.offsetHeight};
+   head.setPointerCapture(event.pointerId);
+   head.classList.add('is-dragging');
+   event.preventDefault();
+ });
+ head.addEventListener('pointermove',event=>{
+   if(event.pointerId!==drag?.id)return;
+   const {box,x,y,handle,bar}=drag;
+   // Let the editor slide aside on smaller screens, keeping a draggable part of the header in reach.
+   const left=Math.max(handle-box.width,Math.min(innerWidth-120,box.left+event.clientX-x));
+   const top=Math.max(0,Math.min(innerHeight-bar,box.top+event.clientY-y));
+   editor.style.translate=(left-editor.offsetLeft)+'px '+(top-editor.offsetTop)+'px';
+ });
+ head.addEventListener('lostpointercapture',event=>{
+   if(event.pointerId!==drag?.id)return;
+   drag=null;
+   head.classList.remove('is-dragging');
+ });
+ head.addEventListener('dblclick',event=>{if(!onControl(event.target))centerCardEditor();});
+}
+function centerCardEditor(){
+ const editor=$('#overlay .card-editor');
+ if(editor)editor.style.removeProperty('translate');
+}
+window.addEventListener('resize',centerCardEditor);
 function closeModal(){MapEditor?.cancelDialog();if(!W.beforeClose())return;activeModal=null;$('#overlay').innerHTML='';document.body.style.overflow='';$('#app').inert=false;if(previousFocus?.isConnected)previousFocus.focus();}
 function sourceDrawer(ids){Arrangement?.stop();const linked=state.blocks.filter(b=>ids.includes(b.id));if(state.pdf&&linked[0]?.page){W.openSource(linked[0].page,linked[0].id);return;}previousFocus=document.activeElement;activeModal='source';const blocks=state.blocks.filter(b=>ids.includes(b.id));$('#overlay').innerHTML=`<div class="overlay-backdrop"><section class="source-layout" role="dialog" aria-modal="true" aria-labelledby="source-title"><div class="modal-head"><h2 id="source-title">${esc(state.sourceName)}</h2><button class="icon-button" data-action="close" aria-label="关闭原文">${icon('close')}</button></div><div class="modal-body">${state.sourceName.toLowerCase().endsWith('.pdf')?'<div class="source-link-actions">'+btn('pdf-attach','关联原 PDF','secondary small')+'</div>':''}${blocks.map(b=>`<article class="source-block"><h3>${b.page?'PDF 第 '+b.page+' 页':'§'+String(b.number).padStart(2,'0')} · ${esc(b.title)}</h3><small>${b.sourceKind==='excerpt-summary'?'出处摘要':'原文片段'}</small><p>${esc(b.text)}</p></article>`).join('')||'<p>来源缺失</p>'}</div></section></div>`;document.body.style.overflow='hidden';$('#app').inert=true;$('#overlay button').focus();}
 function importDialog(){W.resetFileMode();modal('导入模组',`<div class="notice subtle">${icon('lock')}PDF 扫描与存储在本机完成；只有点击 AI 提取才发送选中文字。导入会新建项目，已有模组保留在书库中。</div><div class="dropzone" id="dropzone">${icon('upload')}<p>选择或拖入模组文件</p><small>PDF ≤ 50 MB / 200 页 · TXT / Markdown ≤ 12 万字</small>${btn('pick-file','选择文件','')}</div><div class="or-divider">也可以直接粘贴</div><div class="form-row"><label for="import-title">模组名称</label><input id="import-title" placeholder="我的新模组" maxlength="80"></div><div class="form-row"><label for="import-text">模组正文（用空行分段，支持 Markdown 标题）</label><textarea id="import-text" placeholder="# 模组背景&#10;在这里粘贴你的模组正文…" maxlength="120000"></textarea></div><div class="button-group">${C.hasSample?btn('sample-reset',icon('book')+' 使用模组示例','ghost'):''}<span class="muted" style="font-size:10px">导入后可选择范围，点击“提取事实”</span></div>`,btn('close','取消')+btn('paste-import','导入并整理 '+icon('arrow'),''),true);}
@@ -120,7 +159,7 @@ function helpDialog(){modal('使用说明','<ol><li>导入 PDF，提取文字并
 
 const actions={
  'close':closeModal,
- 'editor-size':()=>{const m=$('#overlay .card-editor');if(!m)return;const on=m.classList.toggle('is-expanded');const b=m.querySelector('[data-action=editor-size]');b.textContent=on?'收起编辑':'展开编辑';b.setAttribute('aria-pressed',String(on));},
+ 'editor-size':()=>{const m=$('#overlay .card-editor');if(!m)return;centerCardEditor();const on=m.classList.toggle('is-expanded');const b=m.querySelector('[data-action=editor-size]');b.textContent=on?'收起编辑':'展开编辑';b.setAttribute('aria-pressed',String(on));},
  'facts':()=>navigate('facts'),
  'arrange-wall':()=>Arrangement.toggle(),
  'peek':id=>{if(Arrangement.active()){Arrangement.choose(id);return;}const tile=[...document.querySelectorAll('[data-evidence-id]')].find(el=>el.dataset.evidenceId===id);if(!tile)return;document.querySelectorAll('.is-open').forEach(el=>{if(el!==tile)el.classList.remove('is-open');});preparePeek(tile);tile.classList.toggle('is-open');tile.querySelector('.evidence-title').setAttribute('aria-expanded',tile.classList.contains('is-open')||tile.classList.contains('is-peeking'));},
@@ -173,8 +212,22 @@ Arrangement=createWallArrangement({
 document.addEventListener('click',async event=>{
   const navEl=event.target.closest('[data-view]');if(navEl){navigate(navEl.dataset.view);return;}
   const el=event.target.closest('[data-action]');if(el&&!el.disabled){if(W.isBusy()&&!el.dataset.action.startsWith('pdf-')&&el.dataset.action!=='close'){toast('PDF 正在处理，请先完成或取消。');return;}try{await actions[el.dataset.action]?.(el.dataset.id);}catch(err){console.error(err);toast(err.message||'操作未完成，请检查资料后重试。');}return;}
-  if(event.target.classList.contains('overlay-backdrop'))closeModal();
+  if(event.target.classList.contains('overlay-backdrop')&&!event.target.querySelector('.card-editor'))closeModal();
 });
+// Handle the editor first so Escape does not also dismiss the card or map behind it.
+document.addEventListener('keydown',event=>{
+  if(!activeModal)return;
+  const saveKey=(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey&&event.key.toLowerCase()==='s';
+  if(!saveKey&&event.key!=='Escape')return;
+  const editor=$('#overlay .card-editor');
+  if(!editor)return;
+  event.stopImmediatePropagation();
+  if(event.isComposing||event.keyCode===229)return;
+  event.preventDefault();
+  if(event.repeat)return;
+  if(saveKey)editor.querySelector(editorSaveSelector)?.click();
+  else closeModal();
+},true);
 document.addEventListener('input',event=>{if(event.target.id==='fact-search'){searchTerm=event.target.value;refreshEvidencePanel();}if(event.target.id==='kp-notes'){state.notes=event.target.value;save();}});
 document.addEventListener('change',event=>{if(event.target.id==='edit-category'){const prefix=event.target.id.split('-')[0];$('#'+prefix+'-character-fields').hidden=event.target.value!=='npc';}if(event.target.id==='pending-only'){state.pendingOnly=event.target.checked;save();refreshEvidencePanel();}if(event.target.id==='extraction-group'){C.selectGroup(state,event.target.value);searchTerm='';state.pendingOnly=false;save();render();}});
 $('#file-input').addEventListener('change',async event=>{await readFile(event.target.files[0]);event.target.value='';});
