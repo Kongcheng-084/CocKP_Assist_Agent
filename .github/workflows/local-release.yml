@@ -1,0 +1,54 @@
+name: Windows local edition
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/local-release.yml']
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Release Windows local edition 0.17.1 with an original walkthrough')
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Install locked dependencies
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node node_modules/electron/install.js
+      - name: Build from a clean checkout with only the original demo
+        run: |
+          node scripts/make-public-demo.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/build-standalone.cjs starter.kpproj
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/verify-release.cjs --standalone
+      - name: Check and zip the local edition
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid version' }
+          $dist = "release/$version-standalone/win-unpacked"
+          if (!(Test-Path "$dist/KP备团台独立版.exe")) { throw 'Missing local executable' }
+          if ((Get-FileHash starter.kpproj).Hash -ne (Get-FileHash "$dist/resources/starter.kpproj").Hash) { throw 'Unexpected demo' }
+          $zip = "KP-Local-$version-Windows-x64.zip"
+          Compress-Archive -Path "$dist/*" -DestinationPath $zip
+          "VERSION=$version" >> $env:GITHUB_ENV
+          "ZIP_NAME=$zip" >> $env:GITHUB_ENV
+      - name: Publish the verified local ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $hash = (Get-FileHash $env:ZIP_NAME -Algorithm SHA256).Hash
+          $notes = "请下载 $env:ZIP_NAME ，完整解压后运行 KP备团台独立版.exe。无需登录，附原创演示《雾港末班船》。" + [Environment]::NewLine + [Environment]::NewLine + "SHA-256 " + $hash
+          gh release create "local-v$env:VERSION" $env:ZIP_NAME --target $env:GITHUB_SHA --title "KP 备团台 $env:VERSION · Windows 本地版" --notes $notes
