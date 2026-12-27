@@ -2,15 +2,12 @@ name: Windows local edition
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['package.json']
 
 permissions: {}
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Windows local edition '))
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
