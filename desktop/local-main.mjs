@@ -1,10 +1,11 @@
+import {copyNewRecords} from '../ui/auto-wall.mjs';
 // The standalone release starts here directly. The cloud release opens legacy local data only when requested.
 import {expandDescription} from '../lib/description-api.mjs';
 import {app,BrowserWindow,protocol,net,session,ipcMain,dialog,shell,Menu,safeStorage} from 'electron';
 import fs from 'node:fs/promises';import path from 'node:path';import {fileURLToPath,pathToFileURL} from 'node:url';import {createRequire} from 'node:module';import crypto from 'node:crypto';
 import {providerInfo,modelFor,providerError} from '../ui/providers.mjs';
 import {Store,atomicWrite} from './store.mjs';import {extractRequest,MODEL} from '../lib/keeper-api.mjs';
-import {ExtractionJobs} from './extraction-jobs.mjs';
+import {ExtractionJobs,publishRun} from './extraction-jobs.mjs';
 import {showTutorial,tutorialStart} from './tutorial.mjs';
 const require=createRequire(import.meta.url),base=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const standalone=require('../package.json').keeperEdition==='standalone';
@@ -42,7 +43,16 @@ async function settings(selectedProvider){const s=await store.settings(),provide
 async function setProxy(proxy){await session.defaultSession.setProxy(proxy?{mode:'fixed_servers',proxyRules:proxy,proxyBypassRules:'<local>'}:{mode:'system'});await session.defaultSession.closeAllConnections();}
 async function activate(id){await store.activate(id);const state=await store.load(id);pdfScope=state._pdfScope||id;draftScope=null;return state;}
 async function showError(title,message){await dialog.showMessageBox(win,{type:'error',title,message,buttons:['知道了']});}
+// Serialize the end of a background run and the renderer's delayed saves.
+let writing=Promise.resolve();
+const freshRecords=new Map();
+function serialize(fn){
+ const result=writing.then(fn);
+ writing=result.catch(()=>{});
+ return result;
+}
 function installIpc(){
+ bind('wallProject',id=>store.load(id));
  bind('bootstrap',async()=>{const s=await store.settings();let state;try{state=await activate(s.activeId);}catch{const list=await store.list();const usable=list.find(x=>!x.archived&&!x.damaged);state=usable?await activate(usable.id):await store.create(core.sample());if(!usable)await activate(state._projectId);}return {state,settings:await settings(),taskWarnings:jobs.loadWarnings.length};});
  bind('expandDescription',async spec=>{if(descriptionBusy)throw Error('已有描述正在扩写，请等待完成。');descriptionBusy=true;try{const config=await settings();return await expandDescription(spec,config,await key(config.provider),(url,options)=>net.fetch(url,options));}finally{descriptionBusy=false;}});
  bind('projects',()=>store.list());
@@ -51,11 +61,18 @@ function installIpc(){
  bind('stopExtraction',id=>jobs.stop(id));bind('resumeExtraction',id=>jobs.resume(id));
  bind('repairExtractionDraft',(id,recordId,fact)=>jobs.repair(id,recordId,fact));
  bind('createProject',async state=>{const next=await store.create({...state,...(state.pdf&&draftScope?{_pdfScope:draftScope}:{})});return activate(next._projectId);});
- bind('saveProject',(id,s)=>store.save(id,s));bind('openProject',activate);
+ bind('saveProject',(id,s)=>serialize(async()=>{
+   const fresh=freshRecords.get(id);
+   if(fresh?.size){
+     for(const group of s.aiGroups||[])fresh.delete(group.id);
+     if(fresh.size)copyNewRecords(s,await store.load(id),fresh);
+   }
+   return store.save(id,s);
+ }));bind('openProject',activate);
  bind('archiveProject',async(id,archived)=>{const s=await store.load(id);s._archived=!!archived;s.updatedAt=new Date().toISOString();await store.save(id,s);return true;});
  bind('beginPdfDraft',()=>{draftScope=crypto.randomUUID();pdfScope=draftScope;return true;});
  bind('endPdfDraft',async()=>{const s=await store.settings();pdfScope=(await store.load(s.activeId))._pdfScope||s.activeId;draftScope=null;return true;});
- bind('pdfGet',(kind,id)=>store.pdfGet(kind,id,pdfScope));bind('pdfPut',(kind,value)=>store.pdfPut(kind,value,pdfScope));
+ bind('pdfGet',(kind,id)=>store.pdfGet(kind,id,pdfScope));bind('pdfPut',(kind,value)=>{const scope=pdfScope;return serialize(()=>store.pdfPut(kind,value,scope));});
  bind('mapAssetPut',(id,bytes)=>store.mapAssetPut(id,bytes));bind('mapAssetGet',(id,assetId)=>store.mapAssetGet(id,assetId));
  bind('history',id=>store.history(id));bind('restoreHistory',async(id,name)=>{await store.restoreHistory(id,name);return activate(id);});
  bind('backup',async id=>{await store.queue;await jobs.queue;const s=await store.load(id);const target=await dialog.showSaveDialog(win,{title:'保存完整项目备份',defaultPath:s.title.replace(/[<>:"/\\|?*]/g,'_')+'.kpproj',filters:[{name:'KP 备团项目',extensions:['kpproj']}]});if(target.canceled)return {canceled:true};const bytes=await store.backup(id);await atomicWrite(target.filePath,bytes);return {saved:true,path:target.filePath};});
@@ -77,7 +94,12 @@ async function serve(request){const u=new URL(request.url);if(u.hostname!=='desk
 }
 if(lock)app.whenReady().then(async()=>{
  store=await openLibrary();
- jobs=await new ExtractionJobs({root,onChange:list=>{if(win&&!win.isDestroyed())win.webContents.send('keeper:extraction-changed',list);},prepare:async job=>{
+ jobs=await new ExtractionJobs({root,onComplete:job=>serialize(async()=>{
+   const wall=await publishRun(store,job);
+   if(!freshRecords.has(job.projectId))freshRecords.set(job.projectId,new Set());
+   freshRecords.get(job.projectId).add(job.id);
+   return wall;
+ }),onChange:list=>{if(win&&!win.isDestroyed())win.webContents.send('keeper:extraction-changed',list);},prepare:async job=>{
   const secret=await key(job.provider);if(!secret)throw new Error('请先保存 '+job.providerName+' 密钥，再继续任务。');
   return async(input,signal)=>{const request=new Request('https://keeper.desktop/api/extract',{method:'POST',headers:{origin:'https://keeper.desktop','oai-authenticated-user-id':'desktop-job','content-type':'application/json'},body:JSON.stringify({...input,provider:job.provider,model:job.model}),signal});const r=await extractRequest(request,{AI_PROVIDER:job.provider,AI_API_KEY:secret,AI_MODEL:job.model,DESKTOP_JOB:true},(url,options)=>net.fetch(url,options));const data=await r.json();if(!r.ok)throw Object.assign(new Error(data.error||'提取未完成。'),{code:data.code,diagnostic:data.diagnostic});return data;};
  }}).init();

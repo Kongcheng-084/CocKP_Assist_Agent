@@ -46,7 +46,7 @@ test('different fields of a card merge without carrying approval across edits',(
   cloud.facts[0].text='新正文';
   const result=merge(reviewed,mine,cloud);
   assert.equal(result.conflicts.length,0);
-  assert.deepEqual(result.state.facts[0],{id:'a',title:'新名',text:'新正文',approved:false,playerApproved:false});
+  assert.deepEqual(result.state.facts[0],{id:'a',title:'新名',text:'新正文',playerApproved:false});
 });
 
 test('manual content keeps independent edits and retains the shared original for comparison',()=>{
@@ -84,7 +84,7 @@ test('delete and edit can keep deletion and create a private copy of the edit',(
   const mine=edit(s=>s.facts.shift()),cloud=edit(s=>Object.assign(s.facts[0],{text:'改后',approved:true,playerApproved:true}));
   const {state}=merge(base,mine,cloud,new Map([['card:a',{copy:'new-id'}]]));
   assert.ok(!state.facts.some(card=>card.id==='a'));
-  assert.deepEqual(state.facts.at(-1),{id:'new-id',text:'改后',approved:false,playerApproved:false});
+  assert.deepEqual(state.facts.at(-1),{id:'new-id',text:'改后',playerApproved:false});
 });
 
 test('a new map marker and deletion of its card require a joint choice',()=>{

@@ -53,33 +53,33 @@ async function testUi(win){
  await js('document.querySelector("#kp-notes").value="另一模组的编辑";document.querySelector("#kp-notes").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("#kp-notes").focus();window.KeeperDesktopUI.flush()');
  releaseFirst();await until(()=>js('window.keeperDesktop.extractionJobs().then(j=>j.length && j[0].status==="completed")'));
  assert.equal(await js('document.activeElement.id'),'kp-notes');assert.equal(await js('!!document.querySelector("#overlay .modal")'),false);
- assert.equal((await store.load(otherId)).notes,'另一模组的编辑');assert.equal((await store.load(originalId)).facts.length,0);
+ assert.equal((await store.load(otherId)).notes,'另一模组的编辑');assert.ok((await store.load(originalId)).facts.length>0);
  const records=await js('window.keeperDesktop.extractionJobs()');assert.equal(records[0].projectId,originalId);
  loaded=new Promise(r=>win.webContents.once('did-finish-load',r));await js(`window.keeperDesktop.openProject(${JSON.stringify(originalId)}).then(()=>location.reload());void 0`);await loaded;
  await until(()=>js('!!window.KeeperDesktopInitialState && !!document.querySelector("[data-action=ai-open]")'));
  await js('window.KeeperDesktopInitialState.blocks[0].text+="原文校对变动";window.KeeperDesktopUI.saveSnapshot(window.KeeperDesktopInitialState);window.KeeperDesktopUI.flush()');
  await js('document.querySelector("[data-action=ai-open]").click()');await until(()=>js('!!document.querySelector("#ai-scope")'));await js('document.querySelector("[data-action=close]").click()');
  await js('document.querySelector("[data-action=ai-tasks]").click()');await until(()=>js('!!document.querySelector(".ai-task-panel")'));
- await js('document.querySelector("[data-action=ai-result]").click()');await until(()=>js('!!document.querySelector("[data-ai-select]")'));
- assert.equal(await js('document.querySelector("[data-ai-select=\\"0\\"]").disabled'),true);
- assert.ok(await js('document.querySelectorAll("[data-ai-select]:checked:not(:disabled)").length>0'));
+ await js('document.querySelector("[data-action=ai-result]").click()');await until(()=>js('!!document.querySelector(".ai-draft")'));
+ assert.ok(await js('document.querySelector(".ai-draft").textContent.includes("来源已变化")'));
+ assert.ok(await js('!document.querySelector("[data-ai-select],[data-action=ai-import]")'));
  assert.ok(await js('!!document.querySelector(".ai-validation")'));await js('document.querySelector(".ai-validation").open=true');await new Promise(r=>setTimeout(r,100));await fs.writeFile('release/validation-report-0.7.1.png',(await win.webContents.capturePage()).toPNG());await js('document.querySelector("[data-action=ai-check-edit]").click()');await until(()=>js('!!document.querySelector("#check-title")'));await new Promise(r=>setTimeout(r,100));await fs.writeFile('release/validation-editor-0.7.1.png',(await win.webContents.capturePage()).toPNG());
  const beforeRepair=calls;await js(`window.keeperDesktop.extractionJob(${JSON.stringify(records[0].id)}).then(r=>{const b=r.input.blocks[1];document.querySelector('[data-check-block]').value=b.block_id;document.querySelector('[data-check-block]').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-check-quote]').value=b.text.slice(0,24);document.querySelector('[data-action=ai-check-save]').click();})`);
  await until(()=>js('!!document.querySelector("[data-ai-select]") && !document.querySelector("#check-title")'));assert.equal(calls,beforeRepair);assert.equal((await js('window.keeperDesktop.extractionJobs()'))[0].issues,0);
  await js('document.querySelector("[data-action=ai-import]").click()');await until(()=>js('!document.querySelector("#overlay .modal")'));await js('window.KeeperDesktopUI.flush()');
  const saved=await store.load(originalId);assert.ok(saved.facts.length>0);assert.ok(saved.facts.every(f=>!f.approved&&!f.playerApproved));assert.ok(saved.facts.some(f=>f.edited&&f.nature==='edited'));assert.ok(saved.aiImports[records[0].id].length);assert.equal(saved.aiRuns?.length||0,0);
- await js('document.querySelector("[data-action=wall][data-id=clue]").click();document.querySelector("[data-action=approve-wall]").click();document.querySelector("[data-action=confirm-wall]").click();window.KeeperDesktopUI.flush()');
+ await js('document.querySelector("[data-action=wall][data-id=clue]").click()');
  const firstGroup=await store.load(originalId),firstCards=structuredClone(firstGroup.facts);
  await js('document.querySelector("[data-action=ai-open]").click()');await until(()=>js('!!document.querySelector("[data-action=ai-preview]:enabled")'));await js('document.querySelector("[data-action=ai-preview]").click()');await until(()=>js('!!document.querySelector("[data-action=ai-run]")'));await js('document.querySelector("[data-action=ai-run]").click()');
  await until(()=>js('window.keeperDesktop.extractionJobs().then(j=>j.length===2&&j.every(t=>t.status==="completed"))'));
  const secondId=(await js('window.keeperDesktop.extractionJobs()'))[0].id;
  await js('document.querySelector("[data-view=facts]").click();document.querySelector("[data-action=ai-history]").click()');await until(()=>js('document.querySelectorAll(".ai-history").length===2'));
- await js(`document.querySelector('[data-action=ai-result][data-id="${secondId}"]').click()`);await until(()=>js('!!document.querySelector("[data-ai-select]")'));
- assert.ok(await js('Array.from(document.querySelectorAll("[data-ai-select]")).every(e=>!e.disabled)'));
- await js('document.querySelector("[data-action=ai-import]").click()');await until(()=>js('!document.querySelector("#overlay .modal")'));await js('window.KeeperDesktopUI.flush()');
+ await js(`document.querySelector('[data-action=ai-group][data-id="${secondId}"]').click()`);
+ await until(()=>js('!document.querySelector("#overlay .modal")'));await js('window.KeeperDesktopUI.flush()');
+
  const grouped=await store.load(originalId);assert.equal(grouped.aiGroups.length,2);assert.equal(grouped.activeExtractionId,secondId);assert.deepEqual(grouped.facts.filter(f=>f.aiRunId===records[0].id),firstCards);assert.ok(grouped.facts.filter(f=>f.aiRunId===secondId).every(f=>!f.approved&&!f.playerApproved));assert.equal(await js('document.querySelectorAll("#extraction-group option").length'),2);
  const secondCount=grouped.facts.filter(f=>f.aiRunId===secondId).length;await js('document.querySelector("[data-action=wall][data-id=clue]").click()');assert.equal(await js('document.querySelectorAll("[data-evidence-id]").length'),secondCount);
- await js('document.querySelector("[data-action=approve-wall]").click();document.querySelector("[data-action=confirm-wall]").click();window.KeeperDesktopUI.flush()');
+
  await js(`document.querySelector('#extraction-group').value=${JSON.stringify(records[0].id)};document.querySelector('#extraction-group').dispatchEvent(new Event('change',{bubbles:true}));window.KeeperDesktopUI.flush()`);
  assert.equal((await store.load(originalId)).activeExtractionId,records[0].id);assert.deepEqual((await store.load(originalId)).facts.filter(f=>f.aiRunId===records[0].id),firstCards);
  loaded=new Promise(r=>win.webContents.once('did-finish-load',r));await js('location.reload();void 0');await loaded;await until(()=>js('!!document.querySelector("#extraction-group")'));assert.equal(await js('document.querySelector("#extraction-group").value'),records[0].id);
@@ -88,11 +88,11 @@ async function testUi(win){
  assert.equal(await js('getComputedStyle(document.querySelector(".ai-task-panel")).backgroundColor'),childColor);
  await new Promise(r=>setTimeout(r,150));const image=await win.webContents.capturePage();await fs.writeFile(path.resolve('release/background-tasks-ui.png'),image.toPNG());
  const legacy102=C.fromText('用于时间线分类测试的原文。','时间线核对.txt'),legacyRun=crypto.randomUUID();legacy102.facts=Array.from({length:102},(_,i)=>({id:'f'+i,aiRunId:legacyRun,category:i<91?'clue':'timeline',title:'测试记录 '+i,text:'用于时间线分类测试的原文。',sources:['b1'],approved:i<91,playerApproved:false,nature:'source'}));legacy102.view='facts';legacy102.wall='clue';
- loaded=new Promise(r=>win.webContents.once('did-finish-load',r));await js(`window.keeperDesktop.createProject(${JSON.stringify(legacy102)}).then(()=>location.reload());void 0`);await loaded;await until(()=>js('!!document.querySelector("[data-action=pending-review]")'));
- assert.ok(await js('document.querySelector(".wall-progress").textContent.includes("91 / 102")'));assert.equal(await js('document.querySelectorAll(".wall-tab").length'),6);
- await js('document.querySelector("[data-action=pending-review]").click()');assert.equal(await js('document.querySelector(".wall-tab.active").dataset.id'),'timeline');assert.equal(await js('document.querySelectorAll("[data-evidence-id]").length'),11);
- await js('document.querySelector("[data-action=approve-wall]").click();document.querySelector("[data-action=confirm-wall]").click();window.KeeperDesktopUI.flush()');assert.ok(await js('document.querySelector(".wall-progress").textContent.includes("102 / 102")'));assert.equal(await js('!!document.querySelector("[data-action=pending-review]")'),false);
- await js('document.querySelector("#pending-only").checked=false;document.querySelector("#pending-only").dispatchEvent(new Event("change",{bubbles:true}));window.KeeperDesktopUI.flush()');await new Promise(r=>setTimeout(r,150));await fs.writeFile('release/timeline-confirmation-ui.png',(await win.webContents.capturePage()).toPNG());
+ loaded=new Promise(r=>win.webContents.once('did-finish-load',r));await js(`window.keeperDesktop.createProject(${JSON.stringify(legacy102)}).then(()=>location.reload());void 0`);await loaded;await until(()=>js('!!document.querySelector("#tab-timeline")'));
+ assert.ok(await js('!document.querySelector("[data-action=approve],#pending-only")&&document.querySelector("#tab-timeline .wall-tab-count").textContent==="11"'));
+ await js('document.querySelector("#tab-timeline").click()');assert.equal(await js('document.querySelectorAll(".evidence-title").length'),11);
+
+
  loaded=new Promise(r=>win.webContents.once('did-finish-load',r));await js(`window.keeperDesktop.createProject(${JSON.stringify(C.sample())}).then(()=>location.reload());void 0`);await loaded;
  await until(()=>js('!!document.querySelector("[data-view=facts]")'));await js('document.querySelector("[data-view=facts]").click()');
  for(const wall of ['truth','npc','scene','clue']){
@@ -126,6 +126,6 @@ async function testUi(win){
  const legacyId=crypto.randomUUID(),legacyJob={version:1,policyVersion:3,id:legacyId,projectId:active._projectId,documentId:null,sourceName:active.sourceName,input:legacyInput,provider:'deepseek',providerName:'DeepSeek',model:'deepseek-flash',at:new Date().toISOString(),status:'failed',steps:legacySteps,usage:{input_tokens:0,output_tokens:0}};await atomicWrite(path.join(root,'extraction-jobs',legacyId+'.json'),JSON.stringify(legacyJob));await jobManager.init();const legacyBefore=jobManager.get(legacyId),first22=JSON.stringify(legacyBefore.steps.slice(0,22));
  await js('document.querySelector("[data-action=ai-tasks-close]")?.click();document.querySelector("[data-action=ai-tasks]").click()');await until(()=>js(`!!document.querySelector('[data-action=ai-resume][data-id="${legacyId}"]')`));await js(`document.querySelector('[data-action=ai-resume][data-id="${legacyId}"]').click()`);await until(()=>js(`window.keeperDesktop.extractionJob(${JSON.stringify(legacyId)}).then(j=>j.status==='completed')`));
  const legacyDone=jobManager.get(legacyId);assert.equal(JSON.stringify(legacyDone.steps.slice(0,22)),first22);assert.equal(legacyDone.result.facts.length,119);assert.ok(legacyDone.steps.filter(s=>s.review_indexes).every(s=>s.review_indexes.length<=6&&s.result.facts.length===0&&s.result.decisions.length===0));
- clearTimeout(timeout);console.log(JSON.stringify({ui:'passed',inputCharacters:seed.blocks.reduce((n,b)=>n+b.text.length,0),requests:calls,editableDuringExtraction:true,projectSwitch:true,noFocusSteal:true,staleSourceBlocked:true,draftsNeverAutoApproved:true,uniformChildSurface:true,fourWalls:true,hoverFitsSmallWindow:true,outsideClickClosesPanelWithoutStopping:true,manualRecoveryWithoutModelCall:true,independentExtractionRecords:true,groupPersistsAfterReload:true,timeline91to102:true,customFactCreation:true,characterFiltersAndStats:true,twelveGroupSelection:true,singleBlockTruncationRecovery:true,legacy22BatchReviewRecovery:true,reviewNeverRewritesCards:true,noAutomaticPaidRetry:true,isolatedRoot:root}));app.exit(0);
+ clearTimeout(timeout);console.log(JSON.stringify({ui:'passed',inputCharacters:seed.blocks.reduce((n,b)=>n+b.text.length,0),requests:calls,editableDuringExtraction:true,projectSwitch:true,noFocusSteal:true,staleSourceBlocked:true,autoWallPrivate:true,uniformChildSurface:true,fourWalls:true,hoverFitsSmallWindow:true,outsideClickClosesPanelWithoutStopping:true,manualRecoveryWithoutModelCall:true,independentExtractionRecords:true,groupPersistsAfterReload:true,timeline91to102:true,customFactCreation:true,characterFiltersAndStats:true,twelveGroupSelection:true,singleBlockTruncationRecovery:true,legacy22BatchReviewRecovery:true,reviewNeverRewritesCards:true,noAutomaticPaidRetry:true,isolatedRoot:root}));app.exit(0);
 }
 await import(pathToFileURL(path.join(moduleRoot,'desktop/main.mjs')).href);

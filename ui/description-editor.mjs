@@ -10,8 +10,9 @@ export function createDescriptions(H) {
  const pending=new Map();
  let current=null, running=null, query='';
 
+ const sameProject=s=>!!s&&(s.project===H.getState()||s.project._projectId&&s.project._projectId===H.getState()._projectId);
  function resumeButtons() {
-   return [...pending.values()].filter(s=>s.project===H.getState()).map(s=>
+   return [...pending.values()].filter(s=>sameProject(s)).map(s=>
      btn('desc-resume',(running===s?'查看扩写进度':'查看扩写草稿')+' · '+esc(s.card.title||'未命名描述'),'secondary small',`data-id="${esc(s.card.id)}"`)
    ).join('');
  }
@@ -22,7 +23,7 @@ export function createDescriptions(H) {
  }
  function editorFor(s) {
    const form=$('[data-description-editor]');
-   return s && form?.dataset.descriptionEditor===s.card.id && s.project===H.getState() ? form : null;
+   return s && form?.dataset.descriptionEditor===s.card.id && sameProject(s) ? form : null;
  }
  function option(value,label,selected) {
    return `<option value="${esc(value)}" ${selected===value?'selected':''}>${esc(label)}</option>`;
@@ -46,11 +47,11 @@ export function createDescriptions(H) {
    if(s.isNew){
      $('#custom-character-fields').hidden=s.category!=='npc';
      $('#custom-stats').closest('.form-row').hidden=description;
-     $('#custom-scope').textContent=description?'保存到本模组共用的描述墙。':'保存到当前记录，等待确认。';
+     $('#custom-scope').textContent=description?'保存到本模组共用的描述墙。':'保存到当前记录。';
    }
  }
  function showEditor(s) {
-   if(!s || s.project!==H.getState())return;
+   if(!s || !sameProject(s))return;
    current=s;
    s.request=null;
    const d=s.card, prefix=s.isNew?'custom':'desc', disabled=running===s?'disabled':'';
@@ -62,6 +63,7 @@ export function createDescriptions(H) {
      ${s.isNew?characterFields({category:s.category,character_type:s.characterType},esc,'custom')+'<small id="custom-scope" class="muted"></small>':''}
    </div>`,btn('desc-cancel',disabled?'关闭':'取消')+btn('desc-generate',disabled?'扩写中…':'AI 扩写','secondary',disabled)+btn(s.isNew?'custom-save':'desc-save',s.isNew?'保存':'保存修改','',disabled),true);
    if(s.isNew)$('#custom-stats').value=s.statsText;
+   if(s.savedId)lockCardType(s);
    displayCategory();
  }
  function capture(s) {
@@ -74,22 +76,35 @@ export function createDescriptions(H) {
  function create(category,characterType) {showEditor(session(newDescription(),true,category,characterType));}
  function edit(id) {
    const card=list().find(d=>d.id===id);
-   if(card)showEditor(pending.get(id)?.project===H.getState()?pending.get(id):session(structuredClone(card),false));
+   if(card)showEditor(sameProject(pending.get(id))?pending.get(id):session(structuredClone(card),false));
  }
- function save() {
+ // A first shortcut save binds the form to a real ID. A description and
+ // a fact live in different collections, so do not switch between them later.
+ function lockCardType(s){
+   if(!s.isNew)return;
+   const select=$('#custom-category');
+   if(s.category==='description')select.disabled=true;
+   else select.querySelector('[value="description"]').disabled=true;
+ }
+ function save(_id,keepOpen=false) {
    const s=current;
    if(!editorFor(s)||running===s)return;
+   s.project=H.getState();
    capture(s);
    const description=s.category==='description';
    if(description) {
      saveDescription(s.project,s.card);
+     s.savedId=s.card.id;
      if(s.isNew){s.project.wall='descriptions';query='';}
    } else {
-     H.addFact({title:s.card.title,text:s.card.text,layer:s.card.layer,category:s.category,
-       character_type:s.characterType,stats:C.characters.parseStats(s.statsText)});
+     const fact=H.addFact({title:s.card.title,text:s.card.text,layer:s.card.layer,category:s.category,
+       character_type:s.characterType,stats:C.characters.parseStats(s.statsText)},s.savedId);
+     s.savedId=fact.id;
    }
-   pending.delete(s.card.id);current=null;
-   H.save();H.close();H.render();H.toast(description?'描述已保存。':'已添加自定义事实，请核对后确认。');
+   pending.delete(s.card.id);
+   if(keepOpen)lockCardType(s);
+   else current=null;
+   return H.finishCardSave(keepOpen);
  }
  async function generate() {
    const s=current;
@@ -101,7 +116,7 @@ export function createDescriptions(H) {
    H.modal('确认扩写','<p id="desc-connection" role="status">正在读取 AI 设置…</p><p>将发送场景概述、氛围和篇幅。按服务商实际用量计费。</p>',
      btn('desc-resume','返回编辑')+btn('desc-run','开始扩写','','disabled'));
    const status=$('#desc-connection'), start=$('[data-action="desc-run"]');
-   const stillOpen=()=>status.isConnected&&current===s&&s.project===H.getState();
+   const stillOpen=()=>status.isConnected&&current===s&&sameProject(s);
    try {
      const config=await window.keeperDesktop.settings();
      if(!stillOpen())return;
@@ -116,18 +131,18 @@ export function createDescriptions(H) {
  }
  async function run() {
    const s=current;
-   if(!s?.request || running || s.project!==H.getState())return;
+   if(!s?.request || running || !sameProject(s))return;
    const spec=s.request;
    running=s;pending.set(s.card.id,s);showEditor(s);H.render();
    try {
      const result=await window.keeperDesktop.expandDescription(spec);
      Object.assign(s.card,{generatedText:result.text,model:result.model,provider:result.provider});
-     if(s.project===H.getState())H.toast('扩写完成，可以查看并采用草稿。');
+     if(sameProject(s))H.toast('扩写完成，可以查看并采用草稿。');
    } catch(e) {
-     if(s.project===H.getState())H.toast(e.message||'扩写失败，可以重新尝试。');
+     if(sameProject(s))H.toast(e.message||'扩写失败，可以重新尝试。');
    } finally {
      running=null;
-     if(s.project===H.getState()){
+     if(sameProject(s)){
        if(current===s&&editorFor(s))showEditor(s);
        H.render();
      }else pending.delete(s.card.id);

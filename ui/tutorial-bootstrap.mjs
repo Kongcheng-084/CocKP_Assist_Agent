@@ -1,3 +1,4 @@
+import {addCompletedRun,textBlocks} from './auto-wall.mjs';
 import { validateResult } from './ai-core.mjs';
 import { startGuide } from './tutorial-guide.mjs';
 import { modelFor, providerInfo } from './providers.mjs';
@@ -58,18 +59,20 @@ function startExtraction(spec) {
   setTimeout(() => {
     if (run.status !== 'running') return;
     Object.assign(run,{status:'completed',result});
+    const state=projects.get(run.projectId);
+    run.wall=addCompletedRun(state,run,textBlocks(state));
     emitTasks();
   },850);
   return {id:run.id};
 }
 
 window.keeperDesktop = {
-  practice:true,
+  practice:true,wallProject:async id=>structuredClone(projects.get(id)),
   exampleKey,
   bootstrap: async () => ({state:structuredClone(projects.get(current))}),
   projects: async () => Array.from(projects.values(), state => ({
     id:state._projectId,title:state.title,sourceName:state.sourceName,players:state.players,
-    duration:state.duration,facts:state.facts.length,approved:state.facts.filter(f=>f.approved).length,updatedAt:state.updatedAt
+    duration:state.duration,facts:state.facts.length,updatedAt:state.updatedAt
   })),
   saveProject: async (id,state) => {projects.set(id,structuredClone(state));},
   createProject: async state => createProject(state),

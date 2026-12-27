@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {Store,projectId,documentId,projectValid} from '../desktop/store.mjs';
-import {ExtractionJobs} from '../desktop/extraction-jobs.mjs';
+import {ExtractionJobs,publishRun} from '../desktop/extraction-jobs.mjs';
 import {extractRequest} from '../lib/keeper-api.mjs';
 import {expandDescription} from '../lib/description-api.mjs';
 import {tutorialPage} from '../lib/tutorial-page.mjs';
@@ -42,7 +42,7 @@ export async function createKeeperServer(config,{fetchImpl=fetch,prepareJob}={})
   let mutationQueue=Promise.resolve(),descriptionBusy=false,connectionBusy=false,closing=false;
   const serial=fn=>{const next=mutationQueue.then(fn);mutationQueue=next.catch(()=>{});return next;};
   const emit=(event,data)=>{for(const stream of streams)if(!stream.res.destroyed)stream.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);};
-  const jobs=await new ExtractionJobs({root:config.root,onChange:list=>emit('jobs',list),prepare:prepareJob|| (async job=>{
+  const jobs=await new ExtractionJobs({root:config.root,onComplete:job=>serial(()=>publishRun(store,job,changed)),onChange:list=>emit('jobs',list),prepare:prepareJob|| (async job=>{
     const secret=await vault.get(job.provider);if(!secret)throw Error('请先在应用设置中保存 '+job.providerName+' 密钥。');
     return async(input,signal)=>{
       const request=new Request('https://keeper.server/api/extract',{method:'POST',headers:{origin:'https://keeper.server','oai-authenticated-user-id':'server-owner','content-type':'application/json'},body:JSON.stringify({...input,provider:job.provider,model:job.model}),signal});

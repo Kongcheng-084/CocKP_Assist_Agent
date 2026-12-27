@@ -57,7 +57,7 @@ async function run(){let win;try{
    fields:[...card.querySelectorAll('dd')].map(field=>field.textContent),text:card.innerText
  }))`);
  const current=library.find(card=>card.current),older=library.find(card=>!card.current);
- assert.deepEqual(current.fields,['3–5 人','约 4 小时',state.facts.filter(f=>f.approved).length+' / '+state.facts.length+' 条']);
+ assert.deepEqual(current.fields,['3–5 人','约 4 小时',state.facts.length+' 张']);
  assert.equal(current.title,state.title);assert.match(current.text,/更新于/);
  assert.deepEqual(older.fields,['未设置','未设置','0 / 0 条']);
  assert.ok(!library.some(card=>card.text.includes('.pdf')));

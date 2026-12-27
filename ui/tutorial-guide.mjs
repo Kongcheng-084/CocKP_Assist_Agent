@@ -17,10 +17,9 @@ const lessons = [
   ['[data-action="ai-preview"]','检查本次输入','看清会交给 AI 的原文和处理范围，再决定是否启动。演示使用模拟 AI。'],
   ['[data-action="ai-run"]','开始后台提取','由你点这里启动。任务交给后台后，可以继续浏览模组。'],
   ['[data-action="ai-tasks"]','提取任务','右下角悬浮球收着进度和结果。点击它查看这次任务。'],
-  ['[data-action="ai-result"]','查看草稿','打开这次提取的候选卡片，先看内容和出处。'],
-  ['[data-action="ai-import"]','加入选中草稿','把选中的草稿放到证据墙，状态为「待确认」。'],
+  ['[data-action="ai-group"]','打开事实墙','提取完成后，合格的卡片会自动加入对应记录。点击这里查看这次的结果。'],
   ['#tab-clue','线索墙','切到线索分类，查看这次提取的线索卡片。'],
-  ['.wall-clue .evidence-title','展开线索','点击标题展开卡片，查看内容、出处和确认按钮。'],
+  ['.wall-clue .evidence-title','展开线索','点击标题展开卡片，查看内容、出处和编辑按钮。'],
   ['.wall-clue .is-open [data-action="source"]','打开出处','跳到这张卡所引用的原文，对照时间和触发条件。']
 ];
 const connectionStart=lessons.indexOf(connectionLessons[0]);
@@ -83,7 +82,7 @@ export function startGuide({finished,connection}) {
   function targetAt(position, inside=false) {
     const lesson=lessons[position];
     const selector=inside?lesson?.[3]?.[0]:lesson?.[0];
-    if(!selector||selector==='[data-action="ai-result"]'&&!finished())return;
+    if(!selector||selector==='[data-action="ai-group"]'&&!finished())return;
     if(lesson[4]?.ready&&!lesson[4].ready(connection()))return;
     return visible(selector);
   }

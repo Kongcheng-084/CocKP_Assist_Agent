@@ -70,7 +70,7 @@ export function addDraft(state,run,selected){
  const key=f=>JSON.stringify([f.category,f.title,f.text]);const existing=new Set(state.facts.filter(f=>f.aiRunId===run.id).map(key)),imported=new Set(importedIndices(state,run));let added=0,duplicates=0;
  for(const index of selected){const f=run.result.facts[index];if(!f)continue;if(imported.has(index)||existing.has(key(f))){duplicates++;continue;}const nonce=globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random().toString(36).slice(2);const sourceIds=[];
   for(const s of f.sources){const b=run.input.blocks.find(b=>b.block_id===s.block_id);if(!b)throw new Error('草稿的出处已缺失。');const id='ai-b-'+nonce+'-'+sourceIds.length;state.blocks.push({id,number:state.blocks.length+1,title:f.title,text:s.quote,page:b.pdf_page||undefined,documentId:state.pdf?.id,sourceKind:'ai-quote',pageRevision:b.revision??0,sourceStale:false,originalBlockId:s.block_id});sourceIds.push(id);}
-  state.facts.push({...f,id:'ai-f-'+nonce,sources:sourceIds,...(f.reviewedByKeeper?{nature:'edited'}:{}),approved:false,playerApproved:false,edited:!!f.reviewedByKeeper,aiRunId:run.id,aiDraftIndex:index});existing.add(key(f));added++;
+  state.facts.push({...f,id:'ai-f-'+nonce,sources:sourceIds,...(f.reviewedByKeeper?{nature:'edited'}:{}),playerApproved:false,edited:!!f.reviewedByKeeper,aiRunId:run.id,aiDraftIndex:index});existing.add(key(f));added++;
  }
  if(added)state.revision++;
  return {added,duplicates,replaced:0};

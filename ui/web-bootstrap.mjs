@@ -1,3 +1,4 @@
+import {copyNewRecords} from './auto-wall.mjs';
 import {saveMerged,saveMergedPage,replay} from './project-merge.mjs';
 import {chooseVersions} from './version-dialog.mjs';
 import {manualAssets} from './manual-assets.mjs';
@@ -34,6 +35,11 @@ async function recovery(){await localQueue;return (await local('getAll')).filter
 let D={
   mode:'server',
   bootstrap:async()=>{const result=await rpc('bootstrap',localStorage.getItem('keeper-web-project'));activate(result);await D.restoreAssets?.();return result;},
+  wallProject:async (id,ids)=>{
+    const {state}=await rpc('openProject',id);
+    if(bases.has(id))copyNewRecords(bases.get(id),state,ids);
+    return state;
+  },
   projects:async()=>{const list=await rpc('projects');return list;},
   openProject:async id=>{const state=activate(await rpc('openProject',id));await D.restoreAssets?.();return state;},
   createProject:async s=>activate(await rpc('createProject',s,draftScope)),

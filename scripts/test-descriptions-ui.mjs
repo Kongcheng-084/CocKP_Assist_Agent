@@ -33,17 +33,20 @@ async function checkCardControls(win,js,click){
  await js('document.querySelector("[data-view=facts]").click();document.querySelector("[data-id=clue][data-action=wall]").click()');
  await click('custom-fact');
  await js('document.querySelector("#custom-title").value="滚动测试";document.querySelector("#custom-text").value="测试长卡片。".repeat(480)');
- await save();
+ await save();await save();await js('window.KeeperDesktopUI.flush()');
+ assert.equal(await js('window.KeeperDesktopUI.currentState().facts.filter(f=>f.title==="滚动测试").length'),1);
+ assert.ok(await js('!!document.querySelector("#custom-text")'));
+ await press('Escape');
  const id=await js('window.KeeperDesktopUI.currentState().facts.find(f=>f.title==="滚动测试").id');
  const tile=`document.querySelector('[data-evidence-id="${id}"]')`;
  await js(`${tile}.scrollIntoView({block:"center"});${tile}.querySelector(".evidence-title").click()`);
  const pinned=await js(`(()=>{
    const card=${tile},body=card.querySelector('.evidence-scroll'),paper=card.querySelector('.evidence-paper');
-   const controls=Array.from(card.querySelectorAll('[data-action=edit],[data-action=delete-fact],[data-action=approve]'));
+   const controls=Array.from(card.querySelectorAll('[data-action=edit],[data-action=delete-fact]'));
    const positions=()=>controls.map(b=>b.getBoundingClientRect().bottom);
    const initial=positions(),box=paper.getBoundingClientRect();
    body.scrollTop=body.scrollHeight;
-   return initial.length===3&&body.scrollTop>0&&box.bottom<=innerHeight&&
+   return initial.length===2&&body.scrollTop>0&&box.bottom<=innerHeight&&
      initial.every((y,i)=>y>box.bottom-35&&y<=box.bottom&&y===positions()[i]);
  })()`);
  assert.ok(pinned,'Long card controls must stay at the bottom');
@@ -69,7 +72,10 @@ async function checkCardControls(win,js,click){
  await js('document.querySelector("#edit-text").value=""');await save();
  assert.ok(await js('!!document.querySelector("#edit-text")'));
  await js('document.querySelector("#edit-text").value="保存测试";document.querySelector("#edit-text").focus()');
+ await js('window.editedText=document.querySelector("#edit-text");editedText.setSelectionRange(1,3)');
  await save();await js('window.KeeperDesktopUI.flush()');
+ assert.ok(await js('document.activeElement===editedText&&editedText.selectionStart===1&&editedText.selectionEnd===3'));
+ await press('Escape');
  assert.equal(await js(`window.keeperDesktop.bootstrap().then(b=>b.state.facts.find(f=>f.id==="${id}").text)`),'保存测试');
  await js(`${tile}.querySelector('[data-action=delete-fact]').click()`);await click('confirm-delete-fact');
  await js('window.KeeperDesktopUI.flush()');
@@ -121,6 +127,8 @@ async function exercise() {
  await js('document.querySelector("[data-map-action=filter][data-id=description]").click()');await mapClick('add');assert.ok(await js('document.querySelector(".map-node").textContent.includes("描述")'));assert.equal(await js('document.querySelector("[data-map-action=edit-fact]").textContent'),'编辑描述');
  await mapClick('edit-fact');await js('document.querySelector("#desc-text").value="地图上同步的完整描写";document.querySelector("#desc-text").dispatchEvent(new Event("input",{bubbles:true}))');
  await js('document.querySelector("#desc-text").dispatchEvent(new KeyboardEvent("keydown",{key:"s",ctrlKey:true,bubbles:true,cancelable:true}))');
+ assert.ok(await js('document.querySelector("#desc-text").value.includes("地图上同步")'));
+ await js('document.querySelector("#desc-text").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
  assert.ok(await js('document.querySelector(".map-fact-text").textContent.includes("地图上同步")'));
  await js('const dt=new DataTransfer(),card=document.querySelector("[data-map-fact]"),stage=document.querySelector(".map-stage"),r=stage.getBoundingClientRect();card.dispatchEvent(new DragEvent("dragstart",{bubbles:true,dataTransfer:dt}));stage.dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.x+100,clientY:r.y+100}));');assert.equal(await js('document.querySelectorAll(".map-node").length'),2);
  await mapClick('preview');await js('document.querySelector("#map-preview-search").value="候车室";document.querySelector("#map-preview-search").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("[data-map-action=locate]").click()');assert.equal(await js('document.querySelector(".map-fact-text").textContent'),'地图上同步的完整描写');assert.equal(await js('!!document.querySelector("[data-map-action=fact-source]")'),false);
@@ -185,10 +193,10 @@ async function exercise() {
  await js(`document.querySelector('#custom-title').value='测试线索';document.querySelector('#custom-text').value='正文';`);
  await click('custom-save');await js('window.KeeperDesktopUI.flush()');
  const id=await js('window.keeperDesktop.bootstrap().then(b=>b.state.facts.at(-1).id)');
- await js(`document.querySelector('[data-action=approve][data-id="${id}"]').click();document.querySelector('[data-action=edit][data-id="${id}"]').click();document.querySelector('#edit-layer').value='-8';`);
+ await js(`document.querySelector('[data-action=edit][data-id="${id}"]').click();document.querySelector('#edit-layer').value='-8';`);
  await click('save-edit');await js('window.KeeperDesktopUI.flush()');
  const changed=await js('window.keeperDesktop.bootstrap().then(b=>b.state.facts.at(-1))');
- assert.equal(changed.layer,-8);assert.equal(changed.approved,true);
+ assert.equal(changed.layer,-8);assert.equal(changed.approved,undefined);
  await js('window.keeperDesktop.syncNow()');
  const synced=(await backend.store.load(manual._projectId)).descriptions;
  assert.equal(synced.filter(d=>d.title==='灯光'&&d.layer===7&&d.text===resultText).length,1);

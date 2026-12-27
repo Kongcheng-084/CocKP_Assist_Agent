@@ -40,7 +40,7 @@ function showFact(id, description=false) {
     const f = Maps.factFor(state, groupId, other);
     return other ? button('map-fact',esc(f?.title || '关联资料')+' · '+esc(edge.label || Maps.MAP_KINDS[edge.kind]),`data-id="${esc(other.id)}"`) : '';
   }).join('');
-  openDetail(fact.title, description ? '描述' : labels[fact.category] + ' · ' + (fact.approved ? '已确认' : '待确认'),
+  openDetail(fact.title, description ? '描述' : labels[fact.category],
     `<div class="detail-columns"><div class="prose">${esc(fact.text)}</div>${stats?'<div class="stats-panel"><h3>属性与数值</h3>'+stats+'</div>':''}</div>`+
     (sources?'<div class="sources">'+sources+'</div>':'')+(neighbors?'<div class="neighbors">'+neighbors+'</div>':''));
 }
@@ -58,7 +58,7 @@ function renderWallList() {
   const needle = query.trim().toLocaleLowerCase();
   const list = all.filter(f => (category !== 'npc' || characterType === 'all' || C.characters.type(f) === characterType) &&
     (!needle || (f.title+' '+f.text+' '+C.characters.statsText(f)).toLocaleLowerCase().includes(needle)));
-  $('#wall-list').innerHTML = list.map(f => `<button class="fact-card" data-do="${category==='descriptions'?'description':'fact'}" data-id="${esc(f.id)}"><small>${category==='npc'?esc(C.characters.types[C.characters.type(f)]):category==='descriptions'?'描述':f.approved?'已确认':'待确认'}</small><strong>${esc(f.title)}</strong><p>${esc(f.text)}</p></button>`).join('') || '<p class="empty">没有匹配的资料。</p>';
+  $('#wall-list').innerHTML = list.map(f => `<button class="fact-card" data-do="${category==='descriptions'?'description':'fact'}" data-id="${esc(f.id)}"><small>${category==='npc'?esc(C.characters.types[C.characters.type(f)]):category==='descriptions'?'描述':esc(labels[f.category])}</small><strong>${esc(f.title)}</strong><p>${esc(f.text)}</p></button>`).join('') || '<p class="empty">没有匹配的资料。</p>';
   $('#result-count').textContent = list.length+' 项';
 }
 
@@ -73,7 +73,7 @@ function render() {
   else if (currentPage === 'maps') renderMaps();
   else if (currentPage === 'pdf') renderPdf();
   else if (currentPage === 'player') {
-    const list=groupFacts().filter(f=>f.approved&&f.playerApproved);
+    const list=groupFacts().filter(f=>f.playerApproved===true&&f.approved!==false);
     $('#workspace').innerHTML=groupPicker()+'<h2 style="margin:14px 0">玩家材料</h2><section class="wall">'+(list.map(f=>`<button class="fact-card" data-do="fact" data-id="${esc(f.id)}"><strong>${esc(f.title)}</strong><p>${esc(f.text)}</p></button>`).join('')||'<p class="empty">这组记录尚未批准玩家材料。</p>')+'</section>';
   }
   else $('#workspace').innerHTML = '<h2 style="margin-bottom:14px">KP 手记</h2><div class="notes prose">'+esc(state.notes || '还没有手记。')+'</div>';

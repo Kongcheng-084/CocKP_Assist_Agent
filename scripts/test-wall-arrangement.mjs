@@ -11,7 +11,7 @@ export async function testWallArrangement(win,C){
     C.registerGroup(state,{id:group});C.selectGroup(state,group);
     for(const category of Object.keys(C.categories))for(let i=0;i<4;i++){
       const f=C.createFact(state,{title:category+' 纸张 '+i,text:'用于换位验证的详情。',category,character_type:i%2?'enemy':'npc'});
-      f.approved=i%2===0;
+      if(i%2)f.text+='筛选词';
     }
     C.generate(state);
   }
@@ -56,9 +56,9 @@ export async function testWallArrangement(win,C){
   assert.deepEqual(after.facts,snapshot.facts);assert.deepEqual(after.pack,snapshot.pack);assert.equal(C.stale(after),false);
   await pause(200);await click(before[1]);await fs.writeFile('release/wall-arrangement-ui.png',(await win.webContents.capturePage()).toPNG());
   // Filtering only changes visibility; swapping visible cards keeps hidden slots intact.
-  await js('document.querySelector("#pending-only").checked=true;document.querySelector("#pending-only").dispatchEvent(new Event("change",{bubbles:true}))');
+  await js('document.querySelector("#fact-search").value="筛选词";document.querySelector("#fact-search").dispatchEvent(new Event("input",{bubbles:true}))');
   assert.deepEqual(await ids(),[before[1],before[3]]);await click(before[1]);await click(before[3]);
-  await js('document.querySelector("#pending-only").checked=false;document.querySelector("#pending-only").dispatchEvent(new Event("change",{bubbles:true}));window.KeeperDesktopUI.flush()');
+  await js('document.querySelector("#fact-search").value="";document.querySelector("#fact-search").dispatchEvent(new Event("input",{bubbles:true}));window.KeeperDesktopUI.flush()');
   assert.deepEqual(await ids(),[before[2],before[3],before[1],before[0]]);
   await reload();assert.deepEqual(await ids(),[before[2],before[3],before[1],before[0]]);
   assert.equal(await js('document.querySelector(".mosaic-wall").classList.contains("is-arranging")'),false);
@@ -77,7 +77,7 @@ export async function testWallArrangement(win,C){
   await js('document.querySelector("[data-action=arrange-wall]").click();const dt=new DataTransfer();dt.setData("text/plain","foreign");document.querySelector("[data-evidence-id]").dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:dt}));');
   assert.deepEqual(await ids(),second);
   await js('document.querySelector("[data-action=arrange-wall]").click();window.KeeperDesktopUI.flush()');
-  const classes=await js('[document.querySelector("[data-action=approve-wall]").className,document.querySelector("[data-action=pending-review]").className]');assert.equal(classes[0],classes[1]);
+  assert.ok(await js('!document.querySelector("[data-action=approve-wall],#pending-only,[data-action=approve]")'));
   await click(second[0]);
   const anchor=await js('(()=>{const e=document.querySelector(".is-open .evidence-paper"),r=e.getBoundingClientRect();return {x:r.x,y:r.y,position:getComputedStyle(e).position}})()');assert.equal(anchor.position,'absolute');
   await js('document.querySelector(".is-open .evidence-paper").dispatchEvent(new PointerEvent("pointermove",{clientX:300,clientY:400,bubbles:true}))');

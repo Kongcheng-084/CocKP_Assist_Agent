@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/local-release.yml']
+    paths: ['package.json']
 
 permissions: {}
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Release Windows local edition 0.17.1 with an original walkthrough')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Release Windows local edition '))
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:

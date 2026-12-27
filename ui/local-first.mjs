@@ -1,3 +1,4 @@
+import {copyNewRecords} from './auto-wall.mjs';
 import {saveMerged,saveMergedPage,replay} from './project-merge.mjs';
 import {chooseVersions} from './version-dialog.mjs';
 import {LocalDB} from './local-db.mjs';
@@ -145,7 +146,7 @@ export function localFirst(base,{authorize,request,activate,download,pick,db=new
     const map=new Map(list.map(p=>[p.id,p]));
     for(const {state:s} of cached){
       map.set(s._projectId,{id:s._projectId,title:s.title,players:s.players??'',duration:s.duration??'',
-        facts:s.facts.length,approved:s.facts.filter(f=>f.approved).length,archived:!!s._archived,updatedAt:s.updatedAt});
+        facts:s.facts.length,archived:!!s._archived,updatedAt:s.updatedAt});
     }
     return [...map.values()];
   };
@@ -226,6 +227,17 @@ export function localFirst(base,{authorize,request,activate,download,pick,db=new
     const record=await db.get(key);
     if(!record?.state)throw Error('本机历史不存在。');
     download(new Blob([JSON.stringify(record.state)],{type:'application/json'}),'本机历史.kp-draft.json');
+  };
+  // Only append new AI records. Other cloud edits still go through normal
+  // revision checks, including any edits in progress in the local window.
+  D.wallProject=async(id,ids)=>{
+    const {state}=await remote('openProject',id);
+    await db.mutate('project:'+id,old=>{
+      if(!old||!copyNewRecords(old.state,state,ids))return old;
+      if(old.base)copyNewRecords(old.base,state,ids);
+      return {...old,seq:old.seq+1};
+    });
+    return state;
   };
   D.startExtraction=async s=>{await sync();if(await projectPending(s.projectId))throw Error('请先完成本项目资料同步，再开始云端提取。');return remote('startExtraction',s);};
   D.backup=async id=>{await sync();if(await projectPending(id))throw Error('本项目还有待同步资料。请处理同步后再导出云端备份。');return remote('backup',id);};

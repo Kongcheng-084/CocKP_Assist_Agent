@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import {cre
 import * as M from '../ui/map-core.mjs';import {Store,projectValid} from '../desktop/store.mjs';import {checkedPng} from '../desktop/map-assets.mjs';
 const C=createRequire(import.meta.url)('../ui/core.js');
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==','base64');
-function seed(){const s=C.fromText('大门通往大厅，大厅有楼梯。','地图.txt');s.facts=[];for(const [category,title]of [['scene','大门'],['scene','大厅'],['npc','守卫'],['clue','日记']])C.createFact(s,{category,title,text:s.blocks[0].text});C.confirmGroup(s);C.generate(s);return s;}
+function seed(){const s=C.fromText('大门通往大厅，大厅有楼梯。','地图.txt');s.facts=[];for(const [category,title]of [['scene','大门'],['scene','大厅'],['npc','守卫'],['clue','日记']])C.createFact(s,{category,title,text:s.blocks[0].text});C.generate(s);return s;}
 function mapSeed(s=seed(),group='manual'){const m=M.createMap(s,group,'宅邸');for(const f of C.groupFacts(s,group))M.addNode(s,group,m,f.id,{x:m.nodes.length*210,y:0});return {s,m};}
 
 test('旧地图字号兼容，默认继承、单块覆盖、复制和批量设置保持事实不变',()=>{
@@ -32,9 +32,9 @@ test('不允许跨提取记录摆放卡片，缺失事实保留标记但不引�
   s.facts=s.facts.filter(f=>f.id!==m.nodes[0].factId);assert.equal(M.factFor(s,'manual',m.nodes[0]),undefined);assert.ok(projectValid(s));
 });
 test('关系引文必须逐字对应且未过期，核对关系不自动确认事实或公开',()=>{
-  const {s,m}=mapSeed();s.facts[0].approved=false;const e=M.connect(m,m.nodes[0].id,m.nodes[1].id);
+  const {s,m}=mapSeed();const e=M.connect(m,m.nodes[0].id,m.nodes[1].id);
   assert.throws(()=>M.setEvidence(s,e,[{blockId:'b1',quote:'大门通往地下室'}],true),/连续文字/);assert.equal(e.provenance,'custom');
-  M.setEvidence(s,e,[{blockId:'b1',quote:'大门通往大厅'}],true);assert.equal(M.evidenceStatus(s,e),'valid');assert.equal(s.facts[0].approved,false);assert.ok(s.facts.every(f=>!f.playerApproved));
+  M.setEvidence(s,e,[{blockId:'b1',quote:'大门通往大厅'}],true);assert.equal(M.evidenceStatus(s,e),'valid');assert.equal(s.facts[0].approved,undefined);assert.ok(s.facts.every(f=>!f.playerApproved));
   s.blocks[0].sourceStale=true;assert.equal(M.evidenceStatus(s,e),'stale');assert.throws(()=>M.setEvidence(s,e,e.evidence,true));assert.ok(projectValid(s));
 });
 test('缩放以鼠标位置为锚点，网格吸附及旋转底图边界计算正确',()=>{

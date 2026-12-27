@@ -19,7 +19,7 @@ export async function testMapPreview(win){
   assert.deepEqual(current(await read()),before);
   await js('document.querySelector(".map-neighbors [data-map-action=locate]").click()');assert.ok(await js('document.querySelector(".map-inspector header").textContent.includes("大厅")'));
   await js('document.querySelector("#map-preview-search").value="守卫";document.querySelector("#map-preview-search").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("#map-find-results [data-map-action=locate]").click()');
-  assert.ok(await js('document.querySelector(".map-inspector header").textContent.includes("守卫")'));assert.equal(await js('getComputedStyle(document.querySelector(".map-fact-text")).fontSize'),'15px');
+  assert.ok(await js('document.querySelector(".map-inspector header").textContent.includes("守卫")'));assert.equal(await js('getComputedStyle(document.querySelector(".map-fact-text")).fontSize'),'14px');
   await js('document.querySelector("#map-preview-search").value="";document.querySelector("#map-preview-search").dispatchEvent(new Event("input",{bubbles:true}))');await act('fit');
   await sleep(80);await fs.writeFile('release/map-preview-ui.png',(await win.webContents.capturePage()).toPNG());
   win.setContentSize(860,680);await sleep(70);assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));assert.ok(await js('document.querySelector(".map-stage").getBoundingClientRect().height>250'));await fs.writeFile('release/map-preview-small-ui.png',(await win.webContents.capturePage()).toPNG());win.setContentSize(1460,1000);

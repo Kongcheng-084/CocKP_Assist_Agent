@@ -1,3 +1,4 @@
+import {copyNewRecords} from './auto-wall.mjs';
 import {replay,stamp} from './project-merge.mjs';
 import {conflictRecords,downloadConflict} from './version-dialog.mjs';
 import {PROVIDERS} from './providers.mjs';
@@ -71,6 +72,13 @@ async function manualSave(){
   }catch(error){if(!pendingSnapshot&&snapshot)failedSnapshot=snapshot;saveStatus='error';H.toast(error.message);}
   finally{manualBusy=false;paint();}
 }
+async function saveCardNow(){
+  if(!manual){await flush();return '卡片已保存。';}
+  if(manualBusy)return '正在保存，当前修改已暂存，请稍后再保存。';
+  await manualSave();
+  if(saveStatus==='error')return;
+  return deferredCount||pageConflictCount?'修改已暂存，请处理同步冲突。':'卡片已保存。';
+}
 function retrySave(){if(manual)return manualSave();if(!pendingSnapshot&&failedSnapshot)pendingSnapshot=failedSnapshot;return flush();}
 async function showRecovery(){if(!isWeb)return;try{const drafts=await D.recovery();if(drafts.length)webNotice('此设备有未同步修改。可以继续处理，也可以恢复为独立副本。',H.btn('web-resume','继续处理')+H.btn('web-recover','恢复为副本')+H.btn('web-discard','丢弃本机草稿'));}catch(e){webNotice(e.message,H.btn('web-export-draft','下载当前修改'));}}
 async function switchTo(id){await flush();await D.openProject(id);location.reload();}
@@ -80,12 +88,12 @@ function libraryCard(p,current,showArchived){
     (current?'':H.btn(showArchived?'desktop-unarchive':'desktop-archive',showArchived?'移回书库':'归档','ghost small',attrs));
   const updated=new Date(p.updatedAt);
   const hasDate=!!p.updatedAt&&Number.isFinite(updated.getTime());
-  if(isWeb&&!localFirst)return `<article><div><h3>${esc(p.title)}</h3><p>${p.damaged?'资料损坏，请从备份恢复':esc(p.sourceName)+' · '+p.facts+' 条事实 · 已确认 '+p.approved+' 条'}</p><small>${hasDate?esc(updated.toLocaleString('zh-CN')):''}${current?' · 当前项目':''}</small></div><div>${actions}</div></article>`;
+  if(isWeb&&!localFirst)return `<article><div><h3>${esc(p.title)}</h3><p>${p.damaged?'资料损坏，请从备份恢复':esc(p.sourceName)+' · '+p.facts+' 张事实卡'}</p><small>${hasDate?esc(updated.toLocaleString('zh-CN')):''}${current?' · 当前项目':''}</small></div><div>${actions}</div></article>`;
   const field=value=>value===undefined?'待下载':typeof value==='string'&&value.trim()||'未设置';
   const details=p.damaged?'<p>资料损坏，请从备份恢复</p>':`<dl class="library-project-meta">
     <div><dt>调查员人数</dt><dd>${esc(field(p.players))}</dd></div>
     <div><dt>预计时长</dt><dd>${esc(field(p.duration))}</dd></div>
-    <div><dt>事实确认</dt><dd>${esc(p.approved)} / ${esc(p.facts)} 条</dd></div>
+    <div><dt>事实卡片</dt><dd>${esc(p.facts)} 张</dd></div>
   </dl>`;
   return `<article class="library-project${current?' is-current':''}">
     <div class="library-project-main">
@@ -239,5 +247,13 @@ const actions={
  'desktop-restore-history':async name=>{await flush();await D.restoreHistory(H.getState()._projectId,name);location.reload();}
 };
 document.addEventListener('click',e=>{if(isWeb&&e.target.closest('.sidebar button'))document.body.classList.remove('mobile-nav-open');});
-window.KeeperDesktopUI={saveSnapshot,newProject,paint,flush,switchTo,retrySave,showRecovery,allowReload:()=>{clearTimeout(timer);pendingSnapshot=null;failedSnapshot=null;lastError=null;},currentState:()=>structuredClone(H.getState()),hasUnsaved:()=>hasDraft()||!!unsaved||manualBusy,connect:hooks=>{H=hooks;H.C.ensureGroups(H.getState());previous=structuredClone(H.getState());Object.assign(H.actions,actions);D.onClose(()=>{window.dispatchEvent(new Event('keeper-before-close'));return flush();});paint();}};
+async function receiveRecords(id,ids){
+  const source=await D.wallProject(id,ids);
+  if(H.getState()._projectId!==id)return;
+  for(const snapshot of [pendingSnapshot,failedSnapshot,previous]){
+    if(snapshot)copyNewRecords(snapshot,source,ids);
+  }
+  if(copyNewRecords(H.getState(),source,ids))H.refreshRecords();
+}
+window.KeeperDesktopUI={receiveRecords,saveSnapshot,saveCardNow,newProject,paint,flush,switchTo,retrySave,showRecovery,allowReload:()=>{clearTimeout(timer);pendingSnapshot=null;failedSnapshot=null;lastError=null;},currentState:()=>structuredClone(H.getState()),hasUnsaved:()=>hasDraft()||!!unsaved||manualBusy,connect:hooks=>{H=hooks;H.C.ensureGroups(H.getState());previous=structuredClone(H.getState());Object.assign(H.actions,actions);D.onClose(()=>{window.dispatchEvent(new Event('keeper-before-close'));return flush();});paint();}};
 try{const boot=await D.bootstrap();window.KeeperDesktopInitialState=boot.state;await import('./app.mjs');if(boot.taskWarnings)H.toast(boot.taskWarnings+' 项提取记录无法读取，原文件已保留，其他项目可正常使用。');}catch(error){document.getElementById('app').innerHTML='<main class="desktop-start-error"><h1>'+(isWeb?'无法打开云端资料':'无法打开本地资料')+'</h1><p>'+esc(error.message)+'</p><p>'+(isWeb?'请检查连接后重新打开。服务器资料不会因连接中断而删除。':'请保留资料目录，重新打开应用或从备份恢复。')+'</p></main>';}

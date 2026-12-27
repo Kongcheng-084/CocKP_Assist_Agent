@@ -39,7 +39,7 @@ Object.assign(state,{title:'雾港末班船',setting:'海港小镇 · 原创演�
 const cards=new Map();
 for (const [i,[category,title,text]] of entries.entries()){
   const f=state.facts[i];
-  Object.assign(f,{category,title,text,approved:category!=='clue'});
+  Object.assign(f,{category,title,text});
   if(category==='npc'){
     const enemy=title==='雾中的检票人';
     f.character_type=enemy?'enemy':'npc';

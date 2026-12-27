@@ -19,7 +19,15 @@ function entries(state){
     if(ids.has(fact.id)){units.set('collection:facts',state.facts);return units;}
     ids.add(fact.id);
   }
-  for(const fact of state.facts)units.set('card:'+fact.id,fact);
+  for(const fact of state.facts){
+    // Ignore retired flags in comparisons, including deletes vs. an old client's status edit.
+    if(!Object.hasOwn(fact,'approved'))units.set('card:'+fact.id,fact);
+    else {
+      const {approved,...card}=fact;
+      if(!approved&&card.playerApproved)card.playerApproved=false;
+      units.set('card:'+card.id,card);
+    }
+  }
   return units;
 }
 function combineTrail(...states){
@@ -31,7 +39,7 @@ function combineTrail(...states){
   return [...records.values()];
 }
 const editableFields=['title','text','layer'];
-const reviewFields=['approved','playerApproved'];
+const reviewFields=['playerApproved'];
 const separateFields=new Set(['id',...editableFields,...reviewFields]);
 
 function splitCard(card){
@@ -90,7 +98,7 @@ function mergeCard(key,before,mine,cloud,choices,conflicts){
   const reviewed=['title','text','details'];
   const approvalApplies=[local,remote].some(side=>
     equal(side.review,merged.review)&&reviewed.every(field=>equal(side[field],merged[field])));
-  if(!approvalApplies&&Object.keys(merged.review).length)merged.review={approved:false,playerApproved:false};
+  if(!approvalApplies&&Object.keys(merged.review).length)merged.review={playerApproved:false};
   const result={id:cloud.id,...merged.details,...merged.review};
   for(const field of editableFields)if(merged[field]!==undefined)result[field]=merged[field];
   return result;
@@ -132,7 +140,7 @@ export function merge(base,mine,cloud,choices=new Map()){
     else Object.defineProperty(state,key.slice(6),{value,enumerable:true,configurable:true,writable:true});
   }
   for(const [key,copy] of copies){
-    if(key.startsWith('card:'))state.facts.push({...copy,approved:false,playerApproved:false});
+    if(key.startsWith('card:'))state.facts.push({...copy,playerApproved:false});
     if(key.startsWith('description:'))state.descriptions.push(copy);
   }
   const known=new Set([...orphanedNodes(mine),...orphanedNodes(cloud)].map(node=>node.nodeKey));
@@ -155,8 +163,8 @@ export function merge(base,mine,cloud,choices=new Map()){
     state=overlay(state,choices.get(key)==='mine'?mine:cloud,units);
   }
   const stale=new Set(state.blocks?.filter(block=>block.sourceStale).map(block=>block.id));
-  state.facts=state.facts.map(card=>card.approved&&card.sources?.some(id=>stale.has(id))?
-    {...card,approved:false,playerApproved:false}:card);
+  state.facts=state.facts.map(card=>card.playerApproved&&card.sources?.some(id=>stale.has(id))?
+    {...card,playerApproved:false}:card);
   state.updatedAt=mine.updatedAt;
   state.revision=Math.max(mine.revision||0,cloud.revision||0);
   return {state,conflicts};

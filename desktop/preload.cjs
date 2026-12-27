@@ -2,7 +2,7 @@ const {contextBridge,ipcRenderer}=require('electron');
 const call=(name,...args)=>ipcRenderer.invoke('keeper:'+name,...args);
 contextBridge.exposeInMainWorld('keeperDesktop',Object.freeze({
  expandDescription:spec=>call('expandDescription',spec),
- bootstrap:()=>call('bootstrap'),projects:()=>call('projects'),createProject:s=>call('createProject',s),saveProject:(id,s)=>call('saveProject',id,s),openProject:id=>call('openProject',id),archiveProject:(id,archived)=>call('archiveProject',id,archived),
+ wallProject:id=>call('wallProject',id),bootstrap:()=>call('bootstrap'),projects:()=>call('projects'),createProject:s=>call('createProject',s),saveProject:(id,s)=>call('saveProject',id,s),openProject:id=>call('openProject',id),archiveProject:(id,archived)=>call('archiveProject',id,archived),
  pdfGet:(store,key)=>call('pdfGet',store,key),pdfPut:(store,value)=>call('pdfPut',store,value),beginPdfDraft:()=>call('beginPdfDraft'),endPdfDraft:()=>call('endPdfDraft'),
  mapAssetPut:(id,bytes)=>call('mapAssetPut',id,bytes),mapAssetGet:(id,assetId)=>call('mapAssetGet',id,assetId),
  backup:id=>call('backup',id),restore:()=>call('restore'),history:id=>call('history',id),restoreHistory:(id,name)=>call('restoreHistory',id,name),

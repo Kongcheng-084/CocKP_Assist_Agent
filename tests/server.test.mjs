@@ -87,7 +87,7 @@ test('self-hosted server: auth, persistence, conflicts, files, jobs and restart'
     assert.equal((await a.rpc('pdfGet','pages',key,state._pdfScope)).result.value.text,'已校对');
   });
   await t.test('background extraction continues after browser logout; server state survives restart',async()=>{
-    const started=await a.rpc('startExtraction',{projectId:id,documentId:state.pdf.id,sourceName:state.sourceName,provider:'deepseek',model:'deepseek-flash',input:{title:'测试',blocks:[{block_id:'source1',text:'桌上有一张旧收据。',number:1,pdf_page:1,revision:0,parse_status:'text'}]},range:{start:1,end:1}});
+    const started=await a.rpc('startExtraction',{projectId:id,documentId:state.pdf.id,sourceName:state.sourceName,provider:'deepseek',model:'deepseek-flash',input:{title:'测试',blocks:[{block_id:state.pdf.id.slice(0,18)+'-p1-b1',text:'已校对',number:1,pdf_page:1,revision:1,parse_status:'text'}]},range:{start:1,end:1}});
     assert.equal(started.status,200);task=started.result.id;
     assert.equal((await a.request('/api/logout',{method:'POST'})).status,200);
     await until(()=>app.jobs.get(task).status==='completed');assert.ok(calls>0);
@@ -95,7 +95,13 @@ test('self-hosted server: auth, persistence, conflicts, files, jobs and restart'
     await app.close();await start();b=await client();
     assert.equal((await b.rpc('extractionJob',task)).result.status,'completed');
     assert.equal((await b.rpc('settings','deepseek')).result.configured,true);
-    assert.equal((await b.rpc('openProject',id)).result.state.maps.manual.items.length,1);
+    const after=(await b.rpc('openProject',id)).result.state;
+    assert.equal(after.maps.manual.items.length,1);
+    const imported=after.facts.filter(f=>f.aiRunId===task);
+    assert.equal(imported.length,1);
+    assert.equal(imported[0].title,'旧收据');
+    assert.deepEqual(after.aiImports[task],[0]);
+    assert.equal(after.aiGroups.find(g=>g.id===task).wall.added,1);
   });
   await t.test('shutdown waits for the active checkpoint and restart does not send paid requests',async()=>{
     hold=true;const spec=app.jobs.get(task),running=(await b.rpc('startExtraction',spec)).result;await until(()=>app.jobs.running===running.id);

@@ -1,3 +1,5 @@
+import {addCompletedRun,textBlocks} from '../ui/auto-wall.mjs';
+import Pdf from '../ui/pdf-core.js';
 import {installReviewPlan,validReviewStep} from '../ui/review-plan.mjs';
 import {validFocus,splitFailedStep} from '../ui/extraction-recovery.mjs';
 import fs from 'node:fs/promises';import path from 'node:path';import crypto from 'node:crypto';
@@ -10,12 +12,12 @@ import {diagnosticKey} from '../ui/citation-check.mjs';
 const cleanError=e=>String(e?.message||e||'任务未完成。').replace(/sk-[\w.-]+/g,'[已隐藏密钥]').slice(0,800);
 const stageNames={overview:'全局梳理',detail:'详细提取',audit:'逐段查漏',review:'跨章核对'};
 export class ExtractionJobs{
- constructor({root,prepare,onChange=()=>{}}){this.folder=path.join(root,'extraction-jobs');this.prepare=prepare;this.onChange=onChange;this.jobs=new Map();this.queue=Promise.resolve();this.running=null;this.controller=null;this.shuttingDown=false;}
+ constructor({root,prepare,onComplete,onChange=()=>{}}){this.onComplete=onComplete;this.folder=path.join(root,'extraction-jobs');this.prepare=prepare;this.onChange=onChange;this.jobs=new Map();this.queue=Promise.resolve();this.running=null;this.controller=null;this.shuttingDown=false;}
  async init(){this.loadWarnings=[];await fs.mkdir(this.folder,{recursive:true});for(const name of await fs.readdir(this.folder)){if(!/^[a-f0-9-]{36}\.json$/.test(name))continue;try{
   const j=JSON.parse(await fs.readFile(path.join(this.folder,name),'utf8'));if(this.jobs.has(j.id))continue;if(j.id+'.json'!==name||j.version!==1||!Array.isArray(j.steps)||!j.input||typeof j.at!=='string'||!['queued','running','paused','failed','completed'].includes(j.status)||j.steps.some(s=>!['overview','detail','audit','review'].includes(s.stage)||!Array.isArray(s.target_ids)||!validFocus(s,j.input.blocks)||!validReviewStep(s,j))||j.result&&(!Array.isArray(j.result.facts)||!Array.isArray(j.result.issues)||!Array.isArray(j.result.coverage?.unprocessed_block_ids)||!Array.isArray(j.result.coverage?.unreadable_block_ids)))throw new Error('任务格式无效');projectId(j.id);projectId(j.projectId);validateDocument(j.input);
   if(j.result)j.result=mergeResults(j);this.jobs.set(j.id,j);if(['running','queued'].includes(j.status)){j.status='paused';j.error='上次退出时任务未完成，点击继续后再发送请求。';for(const s of j.steps)if(s.status==='running')s.status='pending';await this.persist(j);}
  }catch{this.jobs.delete(name.slice(0,-5));this.loadWarnings.push(name);}}return this;}
- summary(j){const step=j.steps.find(s=>s.status==='running')||j.steps.find(s=>s.status!=='done');return {id:j.id,projectId:j.projectId,title:j.input.title,at:j.at,updatedAt:j.updatedAt,status:j.status,stage:stageNames[step?.stage]||'已完成',done:j.steps.filter(s=>s.status==='done').length,total:j.steps.length,facts:j.result?.facts.length||0,issues:(j.result?.issues.length||0)+(j.result?.rejected.length||0)+(j.missingPages?.length||0)+(j.result?.coverage.unprocessed_block_ids.length||0)+(j.result?.coverage.unreadable_block_ids.length||0),error:j.error||'',failure:step?.failure||null,failedUsage:j.failedUsage||null,range:j.range,model:j.model,providerName:j.providerName,usage:j.usage};}
+ summary(j){const step=j.steps.find(s=>s.status==='running')||j.steps.find(s=>s.status!=='done');return {id:j.id,projectId:j.projectId,wall:j.wall,title:j.input.title,at:j.at,updatedAt:j.updatedAt,status:j.status,stage:stageNames[step?.stage]||'已完成',done:j.steps.filter(s=>s.status==='done').length,total:j.steps.length,facts:j.result?.facts.length||0,issues:(j.result?.issues.length||0)+(j.result?.rejected.length||0)+(j.missingPages?.length||0)+(j.result?.coverage.unprocessed_block_ids.length||0)+(j.result?.coverage.unreadable_block_ids.length||0),error:j.error||'',failure:step?.failure||null,failedUsage:j.failedUsage||null,range:j.range,model:j.model,providerName:j.providerName,usage:j.usage};}
  list(){return [...this.jobs.values()].sort((a,b)=>b.at.localeCompare(a.at)).map(j=>this.summary(j));}
  get(id){projectId(id);const j=this.jobs.get(id);if(!j)throw new Error('提取任务不存在。');return structuredClone(j);}
  persist(j){j.updatedAt=new Date().toISOString();const text=JSON.stringify(j);const task=this.queue.then(()=>atomicWrite(path.join(this.folder,j.id+'.json'),text));this.queue=task.catch(()=>{});return task;}
@@ -45,7 +47,11 @@ export class ExtractionJobs{
    }catch(e){if(signal.aborted||j.status!=='running')break;step.status='failed';step.error=cleanError(e);step.failure={code:typeof e.code==='string'?e.code:'unknown',...(e.diagnostic||{})};j.failureHistory=[...(j.failureHistory||[]),{at:new Date().toISOString(),stage:step.stage,target_ids:step.target_ids,focus:step.focus,error:step.error,...step.failure}].slice(-100);j.failedUsage={input_tokens:(j.failedUsage?.input_tokens||0)+(e.diagnostic?.usage?.input_tokens||0),output_tokens:(j.failedUsage?.output_tokens||0)+(e.diagnostic?.usage?.output_tokens||0)};j.status='failed';j.error=step.error;await this.persist(j);this.emit();return;}
   }
   if(signal.aborted||j.status!=='running'){for(const s of j.steps)if(s.status==='running')s.status='pending';if(j.status==='running')j.status='paused';}
-  else{j.status='completed';j.error='';j.result=mergeResults(j);}
+  else{
+   j.error='';j.result=mergeResults(j);
+   if(this.onComplete)j.wall=await this.onComplete({...j,status:'completed'});
+   j.status='completed';
+  }
   await this.persist(j);this.emit();
  }catch(e){j.status=signal.aborted?'paused':'failed';j.error=cleanError(e);for(const s of j.steps)if(s.status==='running')s.status='pending';await this.persist(j);this.emit();}}
  async repair(id,recordId,fact){const j=this.jobs.get(projectId(id));if(!j)throw new Error('任务不存在。');if(['queued','running'].includes(j.status)||this.running===id)throw new Error('请等待任务完成或停止后，再校对草稿。');
@@ -57,4 +63,26 @@ export class ExtractionJobs{
   j.result=mergeResults(j);try{await this.persist(j);}catch(e){Object.assign(j,before);throw e;}this.emit();return this.summary(j);
  }
  async shutdown(){this.shuttingDown=true;this.controller?.abort();for(const j of this.jobs.values())if(['queued','running'].includes(j.status)){j.status='paused';j.error='服务已停止，点击继续后恢复剩余批次。';for(const s of j.steps)if(s.status==='running')s.status='pending';await this.persist(j);}await this.activeRun;await this.queue;}
+}
+
+// The caller serializes this read-modify-write with project and page saves.
+export async function publishRun(store,run,changed=()=>{}){
+ const state=await store.load(run.projectId);
+ const existing=state.aiGroups?.find(g=>g.id===run.id);
+ if(existing)return existing.wall;
+ let blocks;
+ if(state.pdf){
+   const pages=[];
+   const numbers=new Set(run.input.blocks.map(b=>b.pdf_page));
+   for(const n of numbers){
+     if(!Number.isInteger(n)||n<1||n>state.pdf.pageCount)continue;
+     const page=await store.pdfGet('pages',state.pdf.id+':'+n,state._pdfScope||run.projectId);
+     if(page)pages.push(page);
+   }
+   blocks=Pdf.sourceBlocks(state.pdf,pages);
+ }else blocks=textBlocks(state);
+ const wall=addCompletedRun(state,run,blocks);
+ await store.save(run.projectId,state);
+ changed(run.projectId,state);
+ return wall;
 }

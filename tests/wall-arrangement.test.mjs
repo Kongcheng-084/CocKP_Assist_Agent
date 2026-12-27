@@ -19,9 +19,9 @@ test('交换任意两张卡而非插入移动，隐藏卡保留原位，内容�
   assert.equal(C.swapWallFacts(state,'clue','a','d'),true);
   assert.deepEqual(ids(state),['d','b','c','a']);
   assert.equal(JSON.stringify(state.facts),facts);assert.equal(JSON.stringify(state.pack),pack);assert.equal(state.revision,revision);assert.equal(C.stale(state),false);assert.equal(C.markdown(state,'kp'),md);
-  // Search/approval filters are applied after the full wall's order is resolved.
+  // Search filters are applied after the full wall's order is resolved.
   C.swapWallFacts(state,'clue','c','a');assert.deepEqual(ids(state),['d','b','a','c']);
-  assert.deepEqual(C.orderedWallFacts(state,'clue').filter(f=>f.approved).map(f=>f.id),['a','c']);
+  assert.deepEqual(C.orderedWallFacts(state,'clue').filter(f=>/[ac]$/.test(f.id)).map(f=>f.id),['a','c']);
 });
 
 test('五面墙和多组提取记录独立排列，不接受跨墙、跨组、缺失或同卡换位',()=>{
